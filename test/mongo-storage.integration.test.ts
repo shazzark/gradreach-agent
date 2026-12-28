@@ -183,7 +183,7 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
 
     stage = 'discovery_run_diagnostic_storage';
     const discoveryRun = {
-      id: 'synthetic-diagnostic-run', mode: 'hybrid' as const, scheduledFor: '2026-10-20T09:00:00.000Z', startedAt: '2026-10-20T09:00:00.000Z',
+      id: 'synthetic-diagnostic-run', hostless: true, mode: 'hybrid' as const, scheduledFor: '2026-10-20T09:00:00.000Z', startedAt: '2026-10-20T09:00:00.000Z',
       country: 'Synthetic country', state: 'completed' as const,
       counts: { searches: 1, results: 1, saved: 0, duplicates: 0, rejections: 1, fetchFailures: 0, inspected: 0, inspectionFailures: 0 },
       resultDiagnostics: [{ resultNumber: 1, stage: 'professor_evidence' as const, reason: 'no_named_professor_identity' }],
@@ -242,7 +242,7 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     await repositories.discoveryRuns.recordDiagnostic(interruptedRun.id, durableDiagnostic);
     await repositories.discoveryRuns.recordDiagnostic(interruptedRun.id, { ...durableDiagnostic, reason: 'token-canary' } as never);
     await repositories.discoveryRuns.recordProgress(interruptedRun.id, { ...interruptedRun.counts, searches: 1, results: 2, pageFetches: 3 });
-    const countryOutcome = { country: 'Synthetic country', runId: interruptedRun.id, state: 'completed' as const, counts: interruptedRun.counts };
+    const countryOutcome = { mode: 'hybrid' as const, hostless: true, country: 'Synthetic country', runId: interruptedRun.id, state: 'completed' as const, counts: interruptedRun.counts };
     const { country: _country, ...batchBase } = interruptedRun;
     const syntheticBatch = { ...batchBase, id: 'synthetic-incremental-batch', scheduledFor: '2026-10-23T09:00:00.000Z', countries: ['Synthetic country'], runKind: 'batch' as const, countryOutcomes: [], state: 'running' as const };
     assert.equal(await repositories.discoveryRuns.claim(syntheticBatch), true);
@@ -250,7 +250,7 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     await repositories.discoveryRuns.recordCountryOutcome(syntheticBatch.id, { ...countryOutcome, state: 'failed' });
     const durableBatch = await repositories.discoveryRuns.list(10);
     const batchRecord = durableBatch.find((item) => item.id === syntheticBatch.id);
-    assert.equal(batchRecord?.countryOutcomes?.length, 1);
+    assert.deepEqual(batchRecord?.countryOutcomes, [{ ...countryOutcome, state: 'failed' }]);
     assert.deepEqual(await repositories.discoveryRuns.recoverInterrupted('2026-10-22T00:00:00.000Z', '2026-10-22T00:00:01.000Z'), 1);
     const recovered = (await repositories.discoveryRuns.list(10)).find((item) => item.id === interruptedRun.id)!;
     assert.equal(recovered.state, 'failed');

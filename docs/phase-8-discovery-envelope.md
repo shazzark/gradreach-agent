@@ -109,8 +109,11 @@ The schedule is now active by default: `enabled: true`, `paused: false`, `daily`
 
 The default remains `allowlist`, including older schedules and run records without a mode.
 The owner can set a schedule mode or select a mode for one manual run. Each run records its
-mode and trigger. The existing website country choices still come from the configured regions
-with reviewed hosts.
+mode and trigger. Scheduled country records also carry a hostless flag. The worker restricts
+allowlist searches to configured countries with reviewed hosts. Open-web and hybrid schedules
+can select any configured country. Hybrid uses one open query for a hostless country.
+An open-web or hybrid sweep stays enabled after covering its configured countries and pauses
+when the profile contains no countries.
 
 - `allowlist` keeps the exact-host search and evidence checks.
 - `open-web` makes one Brave query without a site filter per selected country.

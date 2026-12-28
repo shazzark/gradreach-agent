@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseApplicantProfile } from '../src/domain/applicant-profile.ts';
-import type { ProfessorCandidate } from '../src/domain/outreach-queue.ts';
+import { candidateReadinessIssue, type ProfessorCandidate } from '../src/domain/outreach-queue.ts';
+import { createOutreachDraft } from '../src/application/outreach-draft.ts';
+import { approveCandidateForQueue } from '../src/application/outreach-review.ts';
 import { DEFAULT_DISCOVERY_SCHEDULE, DISCOVERY_LIMITS, MAX_DAILY_SEARCHES, discoveryRunFailureLabel, discoverySlot, inspectSavedUnreviewedLeads, runManualDiscovery, runAutomaticDiscovery, searchesUsedOnDay, selectNextDiscoveryBatch, validateDiscoverySchedule, type DiscoveryRun, type DiscoverySchedule } from '../src/application/automatic-discovery.ts';
 import { failureForHttpStatus } from '../src/infrastructure/sanitized-failure.ts';
 import { OFFICIAL_HOSTS_BY_REGION } from '../src/config/official-host-allowlist.ts';
@@ -474,4 +476,109 @@ test('scheduled open discovery stores unverified profiles without confirmation, 
   assert.equal(promotions, 0);
   assert.deepEqual(calls, [true]);
   assert.equal(data.checks.size, 0);
+});
+
+function workerFixture(countries: string[], schedule: DiscoverySchedule) {
+  const savedProfile = structuredClone(profile);
+  savedProfile.applicant.target.countries = countries;
+  const leads: ProfessorCandidate[] = [];
+  const data = fakeRepos(leads, schedule, savedProfile);
+  const queries: string[] = [];
+  const input: Parameters<typeof runAutomaticDiscovery>[0] = {
+    repositories: {
+      ...data.repositories,
+      candidates: { async list() { return [...leads]; }, async save(lead) { leads.push(lead); } },
+    },
+    configuredCountries: countries,
+    verifiedCountries: countries.filter((country) => country === 'Japan'),
+    officialHostsByRegion: { Japan: [...OFFICIAL_HOSTS_BY_REGION.Japan] },
+    countryCodesByRegion: {},
+    provider: { async search(query) { queries.push(query); return []; } },
+    fetchPage: async () => assert.fail('Unexpected page fetch'),
+    now: new Date('2026-11-04T08:00:00.000Z'),
+  };
+  return { input, data, queries, leads, savedProfile };
+}
+
+for (const mode of ['open-web', 'hybrid'] as const) {
+  test(`scheduled ${mode} deduplicates hostless results from one unrestricted search and gates outreach`, async () => {
+    const { input, data, queries, leads, savedProfile } = workerFixture(['Monaco', 'Japan'], { ...DEFAULT_DISCOVERY_SCHEDULE, mode });
+    const source = { title: 'Professor profile', url: 'https://faculty.example.org/people/ada', excerpt: 'Research profile.' };
+    const quote = 'Dr Ada Lovelace researches distributed systems and network security for resilient systems.';
+    input.provider.search = async (query) => {
+      queries.push(query);
+      return [source, { ...source, url: source.url + '#research' }];
+    };
+    const fetched: string[] = [];
+    input.fetchPage = async (url, hosts, openWeb) => {
+      assert.equal(openWeb, true);
+      assert.deepEqual(hosts, []);
+      fetched.push(url);
+      return { url, html: `<h1>Dr Ada Lovelace</h1><p>Professor of Computing.</p><p>${quote}</p>` };
+    };
+    const result = await runAutomaticDiscovery(input);
+    assert.equal(result.state, 'completed');
+    assert.equal(queries.length, 1);
+    assert.match(queries[0]!, /Monaco/);
+    assert.doesNotMatch(queries[0]!, /site:/i);
+    assert.deepEqual(fetched, [source.url]);
+    assert.equal(result.counts.searches, 1);
+    assert.equal(result.counts.duplicates, 1);
+    assert.equal(result.counts.saved, 1);
+    const [run] = data.runs.values();
+    assert.equal(run?.country, 'Monaco');
+    assert.equal(run.mode, mode);
+    assert.equal(run.hostless, true);
+    assert.equal(leads.length, 1);
+    const lead = leads[0]!;
+    assert.equal(lead.searchRegion, 'Monaco');
+    assert.equal(lead.country, '');
+    assert.equal(lead.institution, '');
+    assert.equal(lead.evidenceStatus, 'unverified-host');
+    assert.equal(lead.status, 'needs-evidence');
+    assert.equal(lead.approvedForSending, false);
+    assert.throws(() => createOutreachDraft({ candidate: lead, profile: savedProfile, researchSourceUrl: source.url, researchExcerpt: quote }), /unverified host/);
+    assert.throws(() => approveCandidateForQueue(lead, []), /ready-for-review/);
+    assert.match(candidateReadinessIssue({ ...lead, status: 'approved', approvedForSending: true }) ?? '', /unverified host/);
+  });
+}
+
+test('allowlist rotation skips a hostless country and fails safely with only hostless countries', async () => {
+  const mixed = workerFixture(['Monaco', 'Japan'], DEFAULT_DISCOVERY_SCHEDULE);
+  assert.equal((await runAutomaticDiscovery(mixed.input)).state, 'completed');
+  assert.equal(mixed.queries.length, 1);
+  assert.match(mixed.queries[0]!, /site:.*Japan/);
+  const [run] = mixed.data.runs.values();
+  assert.equal(run?.mode, 'allowlist');
+  assert.equal(run.hostless, false);
+  const only = workerFixture(['Monaco'], DEFAULT_DISCOVERY_SCHEDULE);
+  const result = await runAutomaticDiscovery(only.input);
+  assert.equal(result.state, 'failed');
+  assert.equal('failureCode' in result && result.failureCode, 'no_verified_country');
+  assert.deepEqual(only.queries, []);
+});
+
+test('open-web sweep stays enabled after the only hostless country and records its mode and coverage', async () => {
+  const { input, data, queries } = workerFixture(['Monaco'], { ...DEFAULT_DISCOVERY_SCHEDULE, mode: 'open-web', sweepOnce: true });
+  const result = await runAutomaticDiscovery(input);
+  assert.equal(result.state, 'completed');
+  assert.equal(queries.length, 1);
+  assert.match(queries[0]!, /Monaco/);
+  assert.doesNotMatch(queries[0]!, /site:/i);
+  const batch = [...data.runs.values()].find((run) => run.runKind === 'batch');
+  const outcome = batch?.countryOutcomes?.[0];
+  assert.equal(outcome?.country, 'Monaco');
+  assert.equal(outcome.mode, 'open-web');
+  assert.equal(outcome.hostless, true);
+  assert.equal(data.schedule.enabled, true);
+  assert.equal(data.schedule.paused, false);
+});
+
+test('an empty configured profile still pauses an open-web sweep without spending a search', async () => {
+  const { input, data, queries } = workerFixture([], { ...DEFAULT_DISCOVERY_SCHEDULE, mode: 'open-web', sweepOnce: true, countries: ['Monaco'] });
+  assert.equal((await runAutomaticDiscovery(input)).state, 'paused');
+  assert.equal(data.schedule.enabled, false);
+  assert.equal(data.schedule.paused, true);
+  assert.deepEqual(data.schedule.countries, []);
+  assert.deepEqual(queries, []);
 });
