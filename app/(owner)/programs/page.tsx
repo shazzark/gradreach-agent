@@ -31,10 +31,11 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
     {query.state === 'discovered' ? <p className={ui.note} role="status">The manual opportunity discovery run finished. Review its saved run history below.</p> : null}
 
     <section className={`${ui.panel} ${ui.section}`} aria-label="Manual opportunity discovery">
-      <div className={ui.cardTopline}><div><p className={ui.eyebrow}>Official sources only</p><h2 className={`${ui.sectionTitle} mb-0 mt-1`}>Discover opportunities</h2></div><span className={ui.tag}>Manual · up to 5 countries</span></div>
-      <p className="mt-3 text-sm text-muted">Searches the next manual run across the first five saved countries and verified university, scholarship-provider, and company-career hosts. Each source request returns at most three results. Pages are fetched once, and records are saved only when official-page evidence matches at least one saved research interest. No schedule or application action is enabled.</p>
+      <div className={ui.cardTopline}><div><p className={ui.eyebrow}>Official sources only</p><h2 className={`${ui.sectionTitle} mb-0 mt-1`}>Discover programs, scholarships and careers</h2></div><span className={ui.tag}>Manual · up to 5 countries</span></div>
+      <p className="mt-3 text-sm text-muted">Searches reviewed university, scholarship-provider and company-career hosts across the first five saved countries. University results may include MSc programs, while scholarship and company results cover funding and careers. Each source request returns at most three results. Pages are fetched once, and records are saved only when official-page evidence matches at least one saved research interest. No schedule or application action is enabled.</p>
+      <p className="text-sm"><a className="font-semibold text-green underline" href="/discovery">Search university professor and MSc sources</a></p>
       {!profile.applicant.target.researchInterests.length ? <p className={ui.warning}>Add at least one saved research interest before discovering opportunities.</p> : null}
-      <form action={discoverOpportunitiesAction}><input type="hidden" name="requestId" value={randomUUID()}/><button className={ui.primaryButton} type="submit" disabled={!profile.applicant.target.researchInterests.length}>Discover official opportunities</button></form>
+      <form action={discoverOpportunitiesAction}><input type="hidden" name="requestId" value={randomUUID()}/><button className={ui.primaryButton} type="submit" disabled={!profile.applicant.target.researchInterests.length}>Search program, scholarship and career hosts</button></form>
     </section>
 
     <section className={`${ui.section}`} aria-label="Opportunity discovery history"><div className="mb-3 flex items-end justify-between gap-2"><h2 className={ui.sectionTitle}>Opportunity discovery history</h2><span className={ui.eyebrow}>{opportunityRuns.length} recent runs</span></div>

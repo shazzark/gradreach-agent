@@ -78,6 +78,9 @@ export interface DiscoveryResultDiagnostic {
 }
 export interface DiscoveryRun {
   mode?: DiscoveryMode;
+  progressStage?: JobProgressStage;
+  savedLeadIds?: string[];
+  savedProfessorIds?: string[];
   id: string;
   slotId?: string;
   workerId?: string;
@@ -178,7 +181,7 @@ export interface AutomaticDiscoveryRepositories {
     save(value: DiscoverySchedule): Promise<void>;
     reserveSearch?(day: string, used: number, limit: number): Promise<boolean>;
   };
-  runs: { list(limit: number): Promise<DiscoveryRun[]>; claim(run: DiscoveryRun): Promise<boolean>; finish(run: DiscoveryRun): Promise<void>; recordDiagnostic?(runId: string, diagnostic: DiscoveryResultDiagnostic): Promise<void>; recordCountryOutcome?(runId: string, outcome: NonNullable<DiscoveryRun['countryOutcomes']>[number]): Promise<void>; recordProgress?(runId: string, counts: DiscoveryRun['counts']): Promise<void>; recoverInterrupted?(before: string, finishedAt: string): Promise<number> };
+  runs: { list(limit: number): Promise<DiscoveryRun[]>; claim(run: DiscoveryRun): Promise<boolean>; finish(run: DiscoveryRun): Promise<void>; recordDiagnostic?(runId: string, diagnostic: DiscoveryResultDiagnostic): Promise<void>; recordCountryOutcome?(runId: string, outcome: NonNullable<DiscoveryRun['countryOutcomes']>[number]): Promise<void>; recordProgress?(runId: string, counts: DiscoveryRun['counts'], stage?: JobProgressStage): Promise<void>; recoverInterrupted?(before: string, finishedAt: string): Promise<number> };
   checks: { has(candidateId: string, runId: string): Promise<boolean>; list(limit: number): Promise<DiscoveryEvidenceCheck[]>; save(value: DiscoveryEvidenceCheck): Promise<void> };
   confirmedProfessors?: { upsert(value: ConfirmedProfessor & { researchOutcome?: 'matched' | 'evidence_found_no_match' | 'no_research_evidence' | 'fetch_failed' | 'not_evaluated' }): Promise<string> };
 }
@@ -292,13 +295,16 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
   const slotId = options.slotId ?? runId;
   const mode = parseDiscoveryMode(input.mode);
   const savedIds = new Set<string>();
+  const savedProfessorIds = new Set<string>();
   // A run never exceeds the per-run limit, even when the remaining daily budget is larger.
   const searchBudget = Math.min(Math.max(1, options.searchBudget ?? DISCOVERY_LIMITS.searchesPerRun), DISCOVERY_LIMITS.searchesPerRun);
   const counts = emptyDiscoveryCounts();
   const run: DiscoveryRun = { id: runId, slotId, workerId: input.workerId ?? `pid:${process.pid}`, ...(input.taskName ? { taskName: input.taskName } : {}), mode, trigger: options.manual ? 'manual' : 'scheduled', runKind: 'country', scheduledFor: slot, startedAt: now.toISOString(), country,
     ...(!options.manual ? { hostless: !input.officialHostsByRegion[country]?.length } : {}), state: 'running', counts };
   if (!await input.repositories.runs.claim(run)) return undefined;
+  let progressStage: JobProgressStage = 'starting';
   const publish = (state: JobProgressState, stage: JobProgressStage, completed: number, total: number) => {
+    progressStage = stage;
     try { input.onProgress?.(progressEvent(runId, state, stage, completed, total)); } catch { /* Progress listeners cannot change the persisted job outcome. */ }
   };
   let targetingMode: DiscoveryRun['targetingMode'];
@@ -308,7 +314,7 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
   let researchInterests: string[] = [];
   let officialPageFetches = 0;
   const seenResults = new Set<number>();
-  const persistProgress = () => input.repositories.runs.recordProgress?.(runId, counts);
+  const persistProgress = () => input.repositories.runs.recordProgress?.(runId, counts, progressStage);
   const persistDiagnostic = async (diagnostic: DiscoveryResultDiagnostic) => {
     const safe = safeAutomaticDiagnostic(diagnostic);
     if (!safe) return;
@@ -324,6 +330,7 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
     if (!profile || !profile.applicant.target.countries.includes(country)) throw new Error('profile_country_unavailable');
     researchInterests = [...profile.applicant.target.researchInterests, ...profile.applicant.target.fields];
     publish('running', 'searching', 0, DISCOVERY_LIMITS.searchesPerRun);
+    await persistProgress();
     const result = await discoverProfessorCandidates({
       profile: { ...profile, applicant: { ...profile.applicant, target: { ...profile.applicant.target, countries: [country] } } },
       provider: input.provider,
@@ -359,7 +366,7 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
           if (safeDiagnostic) await persistDiagnostic(safeDiagnostic);
         },
         saveOnlyProfessorProfiles: true,
-        onOfficialPageFetch: async () => { officialPageFetches += 1; counts.pageFetches = officialPageFetches; await persistProgress(); },
+        onOfficialPageFetch: async () => { publish('running', 'fetching_pages', Math.min(officialPageFetches, DISCOVERY_LIMITS.inspectionsPerRun), DISCOVERY_LIMITS.inspectionsPerRun); officialPageFetches += 1; counts.pageFetches = officialPageFetches; await persistProgress(); },
         shouldSaveCandidate: (candidate) => passesDiscoveryInterestGate({ candidate, researchInterests, checkedAt: now.toISOString() }),
         onCandidatePreview: async (preview) => {
           if (!seenResults.has(preview.resultNumber)) {
@@ -385,6 +392,7 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
           const fetchFailed = preview.reasonCode === 'official_page_fetch_failed';
           const insertState = await input.repositories.confirmedProfessors.upsert({ stableId, name: preview.name.slice(0, 160), institution: institutionForOfficialSource(country, preview.officialProfileSource) ?? country, country, officialProfileUrl: preview.officialProfileSource, researchEvidence: officialResearch, researchStatus: interestMatched ? 'matched' : researchEvidenceFound ? 'evidence_found_but_not_matched' : fetchFailed ? 'not_evaluated' : 'no_research_evidence', researchStatusExplanation: interestMatched ? 'Official research evidence matched at least one saved interest.' : researchEvidenceFound ? 'Official research evidence was found; no saved interest matched.' : fetchFailed ? 'Identity was confirmed, but the official evidence request failed.' : 'Identity was confirmed on an official profile; no research evidence was found.', researchOutcome: interestMatched ? 'matched' : researchEvidenceFound ? 'evidence_found_no_match' : fetchFailed ? 'fetch_failed' : 'no_research_evidence', duplicate: false, sourceReports: [`automatic-discovery:${slotId}`], localOwnerDecision: 'pending', approved: false, queued: false, sent: false });
           if (insertState === 'inserted') counts.professorsSaved = (counts.professorsSaved ?? 0) + 1;
+          if (insertState === 'inserted') savedProfessorIds.add(stableId);
           const current = resultDiagnostics.find((item) => item.resultNumber === preview.resultNumber);
           if (!current) return;
           await persistDiagnostic({ ...current, savedRecords: [...(current.savedRecords ?? []).filter((item) => item.kind !== 'confirmed_professor'), { kind: 'confirmed_professor', id: stableId }] });
@@ -412,6 +420,7 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
       fetchFailures: result.officialPageFetchFailures,
     });
     publish('running', 'saving_candidates', 1, 1);
+    await persistProgress();
     if (options.manual) {
       const candidates = (await input.repositories.candidates.list()).filter((candidate) =>
         savedIds.has(candidate.id) && candidate.evidenceStatus !== 'unverified-host');
@@ -427,19 +436,20 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
       }
       candidates.sort((a, b) => (latestChecks.get(a.id) ?? '').localeCompare(latestChecks.get(b.id) ?? ''));
       publish('running', 'persisting_checks', 0, DISCOVERY_LIMITS.inspectionsPerRun);
+      await persistProgress();
       await inspectUnreviewed({ ...input, candidates, runId, now, counts, savedIds, inspectionBudget: options.inspectionBudget ?? DISCOVERY_LIMITS.inspectionsPerRun,
         researchInterests,
         onInspected: (completed) => publish('running', 'persisting_checks', completed, DISCOVERY_LIMITS.inspectionsPerRun),
       });
     }
-    const completed = { ...run, ...(targetingMode ? { targetingMode } : {}), state: 'completed' as const,
+    const completed = { ...run, savedLeadIds: [...savedIds], savedProfessorIds: [...savedProfessorIds], ...(targetingMode ? { targetingMode } : {}), state: 'completed' as const,
       completedAt: new Date().toISOString(), counts, resultDiagnostics };
     await input.repositories.runs.finish(completed);
     publish('completed', 'completed', 1, 1);
     return completed;
   } catch (error) {
     const failure = safeFailureRecord(error);
-    const failed = { ...run, ...(targetingMode ? { targetingMode } : {}), state: 'failed' as const,
+    const failed = { ...run, savedLeadIds: [...savedIds], savedProfessorIds: [...savedProfessorIds], ...(targetingMode ? { targetingMode } : {}), state: 'failed' as const,
       completedAt: new Date().toISOString(), failureCode: discoveryFailureCode(failure.kind, providerFailureKind), counts: { ...counts, searches: searchesStarted }, resultDiagnostics };
     await input.repositories.runs.finish(failed);
     publish('failed', 'failed', 1, 1);
@@ -496,7 +506,7 @@ export async function inspectSavedUnreviewedLeads(input: {
 }
 
 export async function runManualDiscovery(input: AutomaticDiscoveryInput, country: string) {
-  if (!input.configuredCountries.includes(country) || !input.verifiedCountries.includes(country)) throw new Error('Invalid discovery country');
+  if (!input.configuredCountries.includes(country) || (parseDiscoveryMode(input.mode) === 'allowlist' && !input.verifiedCountries.includes(country))) throw new Error('Invalid discovery country');
   const now = input.now ?? new Date();
   const schedule = await input.repositories.schedule.get() ?? DEFAULT_DISCOVERY_SCHEDULE;
   const usedToday = searchesUsedOnDay(schedule, await input.repositories.runs.list(100), now);

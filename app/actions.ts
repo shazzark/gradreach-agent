@@ -131,34 +131,53 @@ export async function rejectLeadAction(form: FormData): Promise<never> {
   return actionRedirect('/leads');
 }
 
-export async function runDiscoveryAction(form: FormData): Promise<never> {
-  const region = text(form, 'region');
-  const hosts = OFFICIAL_HOSTS_BY_REGION[region as keyof typeof OFFICIAL_HOSTS_BY_REGION];
-  if (!hosts) return actionRedirect('/leads', 'unavailable');
+export async function startManualSearchAction(form: FormData): Promise<{ runId?: string; error?: string }> {
   try {
-    await withOwnerData(async (repositories) => {
+    const region = text(form, 'region');
+    const mode = parseDiscoveryMode(form.get('mode'));
+    const hosts = OFFICIAL_HOSTS_BY_REGION[region as keyof typeof OFFICIAL_HOSTS_BY_REGION] ?? [];
+    if (!process.env.SEARCH_PROVIDER_API_KEY?.trim()) return { error: 'A search provider key is required.' };
+    if (mode === 'allowlist' && !hosts.length) return { error: 'This country has no reviewed hosts for allowlist search.' };
+    const token = randomUUID();
+    const response = await withOwnerData(async (repositories) => {
       const profile = await repositories.profiles.get('primary');
-      if (!profile || !profile.applicant.target.countries.includes(region)) throw new Error('Region is not configured');
-      const result = await runManualDiscovery({
-        mode: parseDiscoveryMode(form.get('mode')),
-        repositories: {
-          candidates: repositories.candidates, profile: repositories.profiles,
-          schedule: repositories.discoverySchedule, runs: repositories.discoveryRuns, checks: repositories.discoveryChecks,
-        },
-        configuredCountries: profile.applicant.target.countries,
-        verifiedCountries: Object.keys(OFFICIAL_HOSTS_BY_REGION),
-        officialHostsByRegion: { [region]: [...hosts] },
-        countryCodesByRegion: {},
-        provider: new BraveSearchProvider(),
-        fetchPage: (url, allowed, openWeb) => fetchOfficialPage(url, allowed, fetch, undefined, openWeb),
-        onProgress: publishJobProgress,
-        onResultDiagnostic: appendPhase3ResultDiagnostic,
-      }, region);
-      if (result.state !== 'completed') throw new Error('Discovery unavailable');
+      if (!profile || !profile.applicant.target.countries.includes(region)) return { error: 'Choose a configured country.' };
+      if (!await repositories.discoverySchedule.acquireManualSearch(token)) return { error: 'A manual search is already running.' };
+      try {
+        const result = await runManualDiscovery({
+          mode,
+          repositories: {
+            candidates: repositories.candidates, profile: repositories.profiles,
+            schedule: repositories.discoverySchedule, runs: repositories.discoveryRuns, checks: repositories.discoveryChecks,
+            confirmedProfessors: repositories.confirmedProfessors,
+          },
+          configuredCountries: profile.applicant.target.countries,
+          verifiedCountries: Object.keys(OFFICIAL_HOSTS_BY_REGION),
+          officialHostsByRegion: { [region]: [...hosts] },
+          countryCodesByRegion: {},
+          provider: new BraveSearchProvider(),
+          fetchPage: (url, allowed, openWeb) => fetchOfficialPage(url, allowed, fetch, undefined, openWeb),
+          onProgress: publishJobProgress,
+          onResultDiagnostic: appendPhase3ResultDiagnostic,
+        }, region);
+        if ('id' in result && result.id) return { runId: result.id };
+        return { error: result.state === 'budget_exhausted' ? 'The daily search budget is exhausted.' : 'The search could not be started.' };
+      } finally {
+        await repositories.discoverySchedule.releaseManualSearch(token);
+      }
     });
-  } catch (error) { return handleActionFailure(error, '/leads'); }
-  revalidatePath('/discovery');
-  return actionRedirect('/leads');
+    revalidatePath('/discovery');
+    revalidatePath('/leads');
+    return response;
+  } catch (error) {
+    if (error instanceof Error && error.name === 'OwnerAccessDenied') throw error;
+    return { error: 'The search could not be started. Check the configured profile and provider.' };
+  }
+}
+
+export async function runDiscoveryAction(form: FormData): Promise<never> {
+  const result = await startManualSearchAction(form);
+  return actionRedirect('/discovery', result.error ? 'unavailable' : 'discovered');
 }
 
 export async function runEvidenceTriageAction(form: FormData): Promise<never> {
