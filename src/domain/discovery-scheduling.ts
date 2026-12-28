@@ -1,8 +1,17 @@
 import type { ProfessorResearchEvidencePackage } from './professor-research-evidence.ts';
 
+export type DiscoveryMode = 'allowlist' | 'open-web' | 'hybrid';
+
+export function parseDiscoveryMode(value: unknown): DiscoveryMode {
+  if (value === undefined || value === null) return 'allowlist';
+  if (value === 'allowlist' || value === 'open-web' || value === 'hybrid') return value;
+  throw new Error('Invalid discovery mode');
+}
+
 export type DiscoveryFrequency = 'daily' | 'weekly';
 
 export interface DiscoverySchedule {
+  mode?: DiscoveryMode;
   enabled: boolean;
   paused: boolean;
   frequency: DiscoveryFrequency;
@@ -25,6 +34,7 @@ export interface DiscoveryEvidenceCheck {
 }
 
 export interface DiscoveryRun {
+  mode?: DiscoveryMode;
   id: string;
   scheduledFor: string;
   startedAt: string;

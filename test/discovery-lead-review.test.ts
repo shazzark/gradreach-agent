@@ -38,3 +38,11 @@ test('review decisions reject non-professor, already decided, or invalid timesta
   assert.throws(() => rejectDiscoveredProfessorLead({ ...candidate, discoveryReview: { decision: 'accepted', reviewedAt: '2026-10-30T13:00:00.000Z' } }), /undecided professor leads/);
   assert.throws(() => acceptDiscoveredProfessorLead(candidate, 'invalid-date'), /valid date/);
 });
+
+test('a human discovery decision preserves the unverified host restriction', () => {
+  const pending = { ...candidate, evidenceStatus: 'unverified-host' as const };
+  const accepted = acceptDiscoveredProfessorLead(pending);
+  assert.equal(accepted.evidenceStatus, 'unverified-host');
+  assert.equal(accepted.approvedForSending, false);
+  assert.equal(rejectDiscoveredProfessorLead(pending).evidenceStatus, 'unverified-host');
+});

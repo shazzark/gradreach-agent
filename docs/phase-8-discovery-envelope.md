@@ -105,3 +105,33 @@ The schedule is now active by default: `enabled: true`, `paused: false`, `daily`
 - No live provider request, scheduler start, MongoDB write, or email was performed for this change. The
   numbers above are enforced constants and unit-tested behaviour, not measured live throughput.
 
+## Open-web discovery
+
+The default remains `allowlist`, including older schedules and run records without a mode.
+The owner can set a schedule mode or select a mode for one manual run. Each run records its
+mode and trigger. The existing website country choices still come from the configured regions
+with reviewed hosts.
+
+- `allowlist` keeps the exact-host search and evidence checks.
+- `open-web` makes one Brave query without a site filter per selected country.
+- `hybrid` tries the allowlist first and makes one open query if budget and pool space remain.
+  Both legs share canonical URL hashes and a page budget. Each request consumes one search.
+  A five-search sweep can therefore perform two full pairs and one allowlist search.
+  Manual searches retain the three-result limit per request.
+
+Scheduled and manual requests share the 20-search local day. Completed batch totals include
+their child runs. MongoDB uses the schedule document to reserve each request atomically,
+starting from recorded usage. This prevents concurrent workers from spending the same slot.
+A crash after reservation may conservatively consume one search.
+
+The existing bounded HTML fetch validates HTTPS destinations on every open-web hop.
+The only new dependency, `undici`, supplies an Agent with a connection-time DNS lookup hook
+for Node's native fetch. A separate DNS preflight would allow a different answer at connection
+time. The hook rejects mixed public/private answers. Same-host link traversal stays bounded.
+
+An exact reviewed host, a domain ending in `.edu`, or one ending in `.ac.<cc>` may supply
+research evidence. A suffix alone cannot establish institutional affiliation. Other hosts
+produce `unverified-host` leads for human review when the professor identity and quoted
+research checks pass. These leads cannot create drafts, receive approval, or enter the queue.
+Page text is untrusted data. Deterministic extractors select names and quotations, discard
+obvious instruction text and never execute page directives. No model is used for extraction.

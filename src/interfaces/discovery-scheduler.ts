@@ -47,7 +47,7 @@ export async function runDiscoveryScheduler(connect: typeof connectMongoStorage 
             provider: new BraveSearchProvider(),
             officialHostsByRegion: hosts,
             countryCodesByRegion: COUNTRY_CODES,
-            fetchPage: (url, allowed) => fetchOfficialPage(url, allowed),
+            fetchPage: (url, allowed, openWeb) => fetchOfficialPage(url, allowed, fetch, undefined, openWeb),
             taskName: 'GradReach Discovery Worker',
             workerId: `GradReach Discovery Worker:${process.pid}`,
             onProgress: publishJobProgress,

@@ -122,3 +122,12 @@ test('Gemini wording remains source-validated and cannot draft for a prior recip
     ], provider,
   }), /already been scheduled/);
 });
+
+test('unverified hosts cannot supply template or Gemini drafts even after a human reviews the excerpts', async () => {
+  const input = {
+    candidate: { ...candidate, evidenceStatus: 'unverified-host' as const },
+    profile, researchSourceUrl: profileUrl, researchExcerpt: observation,
+  };
+  assert.throws(() => createOutreachDraft(input), /unverified host/);
+  await assert.rejects(createGeminiOutreachDraft({ ...input, attempts: [] }), /unverified host/);
+});

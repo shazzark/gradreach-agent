@@ -1,7 +1,7 @@
 import type { ProfessorCandidate } from '../domain/outreach-queue.ts';
 import type { ProfessorResearchEvidencePackage } from '../domain/professor-research-evidence.ts';
 import { OFFICIAL_HOSTS_BY_REGION, institutionForOfficialSource } from '../config/official-host-allowlist.ts';
-import { extractOfficialPageExcerpt, extractProfessorProfileEvidence } from './research-discovery.ts';
+import { extractOfficialPageExcerpt, extractProfessorProfileEvidence, trustedEvidenceHost } from './research-discovery.ts';
 import { matchingResearchInterests } from '../domain/research-interest-match.ts';
 
 export { matchingResearchInterests } from '../domain/research-interest-match.ts';
@@ -60,6 +60,16 @@ export function prepareFetchedProfessorEvidence(input: {
   });
 }
 
+// A trusted academic domain can supply a matching lead without proving its
+// institution. Keep that affiliation uncertain in the owner's evidence package.
+export function passesDiscoveryInterestGate(input: Parameters<typeof prepareSavedProfessorEvidence>[0]): boolean {
+  if (input.candidate.evidenceStatus === 'unverified-host') return true;
+  const evidence = prepareSavedProfessorEvidence(input);
+  if (input.candidate.evidenceStatus !== 'trusted-host') return evidence.recommendation === 'likely relevant';
+  return Boolean(evidence.professorName && evidence.identityQuote && evidence.researchQuote &&
+    evidence.matchedInterests.length && trustedEvidenceHost(evidence.sourceUrl));
+}
+
 export function prepareSavedProfessorEvidence(input: {
   candidate: ProfessorCandidate;
   researchInterests: string[];
@@ -109,16 +119,20 @@ function createPackage(input: {
   const region = input.candidate.searchRegion || input.candidate.country;
   const hosts = OFFICIAL_HOSTS_BY_REGION[region as keyof typeof OFFICIAL_HOSTS_BY_REGION] ?? [];
   const exactOfficialSource = isExactOfficialSource(input.identitySourceUrl, hosts);
-  const exactResearchSource = isExactOfficialSource(input.researchSourceUrl, hosts);
+  const trustedOpen = input.candidate.evidenceStatus === 'trusted-host';
+  const acceptedIdentity = exactOfficialSource || (trustedOpen && trustedEvidenceHost(input.identitySourceUrl));
+  const acceptedResearch = isExactOfficialSource(input.researchSourceUrl, hosts) ||
+    (trustedOpen && trustedEvidenceHost(input.researchSourceUrl));
   const institution = institutionForOfficialSource(region, input.identitySourceUrl);
   const affiliationVerified = exactOfficialSource && Boolean(institution);
   const otherNamedLead = Boolean(input.researchQuote && input.professorName && researchQuoteNamesOtherLead(input.researchQuote, input.professorName));
-  const quoteIsExact = Boolean(input.researchQuote && input.researchPageText.includes(input.researchQuote) && exactResearchSource && !otherNamedLead);
+  const quoteIsExact = Boolean(input.researchQuote && input.researchPageText.includes(input.researchQuote) && acceptedResearch && !otherNamedLead);
   const namedProfessor = Boolean(input.professorName && input.identityQuote &&
     containsName(input.pageText, input.professorName) && input.identityMatchesSavedLead);
   const interests = quoteIsExact ? matchingResearchInterests(input.researchQuote!, input.researchInterests) : [];
   const uncertaintyReasons: string[] = [];
-  if (!exactOfficialSource) uncertaintyReasons.push('The source is not on an exact allowlisted HTTPS host.');
+  if (input.candidate.evidenceStatus === 'unverified-host') uncertaintyReasons.push('Unverified host. Independent human review is required.');
+  else if (!acceptedIdentity) uncertaintyReasons.push('The source is not on an exact allowlisted HTTPS host.');
   if (!namedProfessor) uncertaintyReasons.push('The page does not establish the saved professor identity.');
   if (otherNamedLead) uncertaintyReasons.push('The research project names a different lead investigator.');
   else if (!quoteIsExact) uncertaintyReasons.push('No substantive research quote was verified on an exact allowlisted official university page.');
@@ -135,10 +149,10 @@ function createPackage(input: {
   return {
     sourceUrl: input.sourceUrl,
     identitySourceUrl: input.identitySourceUrl,
-    ...(exactResearchSource ? { researchSourceUrl: input.researchSourceUrl } : {}),
+    ...(acceptedResearch ? { researchSourceUrl: input.researchSourceUrl } : {}),
     checkedAt: input.checkedAt,
     ...(input.professorName ? { professorName: input.professorName } : {}),
-    ...(input.identityQuote ? { identityQuote: input.identityQuote } : {}),
+    ...(input.identityQuote && (!trustedOpen || namedProfessor) ? { identityQuote: input.identityQuote } : {}),
     ...(quoteIsExact ? { researchQuote: input.researchQuote } : {}),
     affiliation: { status: affiliationVerified ? 'verified' : 'uncertain', ...(institution && affiliationVerified ? { institution } : {}), sourceUrl: input.sourceUrl },
     matchedInterests: interests,

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseApplicantProfile } from '../src/domain/applicant-profile.ts';
 import type { ProfessorCandidate } from '../src/domain/outreach-queue.ts';
-import { DEFAULT_DISCOVERY_SCHEDULE, DISCOVERY_LIMITS, MAX_DAILY_SEARCHES, discoveryRunFailureLabel, discoverySlot, inspectSavedUnreviewedLeads, runAutomaticDiscovery, searchesUsedOnDay, selectNextDiscoveryBatch, validateDiscoverySchedule, type DiscoveryRun, type DiscoverySchedule } from '../src/application/automatic-discovery.ts';
+import { DEFAULT_DISCOVERY_SCHEDULE, DISCOVERY_LIMITS, MAX_DAILY_SEARCHES, discoveryRunFailureLabel, discoverySlot, inspectSavedUnreviewedLeads, runManualDiscovery, runAutomaticDiscovery, searchesUsedOnDay, selectNextDiscoveryBatch, validateDiscoverySchedule, type DiscoveryRun, type DiscoverySchedule } from '../src/application/automatic-discovery.ts';
 import { failureForHttpStatus } from '../src/infrastructure/sanitized-failure.ts';
 import { OFFICIAL_HOSTS_BY_REGION } from '../src/config/official-host-allowlist.ts';
 import { firstVerifiedTargetCountries, nextVerifiedTargetCountries } from '../src/domain/discovery-country-coverage.ts';
@@ -66,7 +66,7 @@ test('manual batch cursor selects the next five verified countries without repea
 });
 
 test('schedule defaults enabled, daily, unpaused, and starts in Africa/Lagos', () => {
-  assert.deepEqual(DEFAULT_DISCOVERY_SCHEDULE, { enabled: true, paused: false, frequency: 'daily', dayOfWeek: 1, time: '09:00', timeZone: 'Africa/Lagos', countries: [] });
+  assert.deepEqual(DEFAULT_DISCOVERY_SCHEDULE, { mode: 'allowlist', enabled: true, paused: false, frequency: 'daily', dayOfWeek: 1, time: '09:00', timeZone: 'Africa/Lagos', countries: [] });
   assert.equal(validateDiscoverySchedule(DEFAULT_DISCOVERY_SCHEDULE, ['Japan']).enabled, true, 'an enabled schedule may start with no country selection');
   assert.equal(MAX_DAILY_SEARCHES, 20);
 });
@@ -404,4 +404,74 @@ test('an enabled schedule with no country selection rotates through configured v
   });
   assert.equal(result.state, 'completed');
   assert.deepEqual(searched, ['Japan']);
+});
+
+test('manual discovery defaults to allowlist, records mode and shares the daily limit with scheduled runs', async () => {
+  const data = fakeRepos([], { ...DEFAULT_DISCOVERY_SCHEDULE, mode: 'open-web' });
+  const queries: string[] = [];
+  const now = new Date('2026-11-04T08:00:00.000Z');
+  data.runs.set('today', seededRun('today', now.toISOString(), MAX_DAILY_SEARCHES - 3));
+  const input = {
+    repositories: data.repositories, configuredCountries: ['Japan'], verifiedCountries: ['Japan'],
+    officialHostsByRegion: { Japan: [...OFFICIAL_HOSTS_BY_REGION.Japan] }, countryCodesByRegion: {},
+    provider: { async search(query: string) { queries.push(query); return []; } },
+    fetchPage: async (url: string) => ({ url, html: '' }), now,
+  };
+  assert.equal((await runManualDiscovery(input, 'Japan')).state, 'completed');
+  assert.equal((await runAutomaticDiscovery(input)).state, 'completed');
+  assert.equal((await runManualDiscovery({ ...input, mode: 'hybrid' }, 'Japan')).counts.searches, 1);
+  assert.equal((await runManualDiscovery({ ...input, mode: 'open-web' }, 'Japan')).state, 'budget_exhausted');
+  assert.deepEqual(queries.map((query) => query.includes('site:')), [true, false, true]);
+  assert.deepEqual([...data.runs.values()].slice(1).map((run) => [run.trigger, run.mode]),
+    [['manual', 'allowlist'], ['scheduled', 'open-web'], ['manual', 'hybrid']]);
+});
+
+test('hybrid country sweep spends five searches total and counts each search only once', async () => {
+  const countries = ['Belgium', 'Canada', 'Japan', 'Portugal'];
+  const savedProfile = { ...profile, applicant: { ...profile.applicant, target: { ...profile.applicant.target, countries } } };
+  const data = fakeRepos([], { ...DEFAULT_DISCOVERY_SCHEDULE, sweepOnce: true, countries }, savedProfile);
+  const queries: string[] = [];
+  const now = new Date('2026-11-04T08:00:00.000Z');
+  const result = await runAutomaticDiscovery({
+    repositories: data.repositories, configuredCountries: countries, verifiedCountries: countries, mode: 'hybrid',
+    officialHostsByRegion: Object.fromEntries(countries.map((country) => [country, [...OFFICIAL_HOSTS_BY_REGION[country as keyof typeof OFFICIAL_HOSTS_BY_REGION]]])),
+    countryCodesByRegion: {}, now,
+    provider: { async search(query) { queries.push(query); return []; } },
+    fetchPage: async (url) => ({ url, html: '' }),
+  });
+  assert.equal(result.state, 'completed');
+  assert.deepEqual(queries.map((query) => query.includes('site:')), [true, false, true, false, true]);
+  assert.ok([...data.runs.values()].every((run) => run.mode === 'hybrid'));
+  assert.equal(searchesUsedOnDay(DEFAULT_DISCOVERY_SCHEDULE, [...data.runs.values()], now), DISCOVERY_LIMITS.searchesPerRun);
+  assert.deepEqual(data.schedule.countries, ['Portugal']);
+});
+
+test('scheduled open discovery stores unverified profiles without confirmation, approval, or a second fetch', async () => {
+  const leads: ProfessorCandidate[] = [];
+  const data = fakeRepos(leads, { ...DEFAULT_DISCOVERY_SCHEDULE, mode: 'open-web' });
+  const calls: boolean[] = [];
+  let promotions = 0;
+  const result = await runAutomaticDiscovery({
+    repositories: {
+      ...data.repositories,
+      candidates: { async list() { return [...leads]; }, async save(lead) { leads.push(lead); } },
+      confirmedProfessors: { async upsert() { promotions += 1; return 'inserted'; } },
+    },
+    configuredCountries: ['Japan'], verifiedCountries: ['Japan'],
+    officialHostsByRegion: { Japan: [...OFFICIAL_HOSTS_BY_REGION.Japan] }, countryCodesByRegion: {},
+    provider: { async search() { return [{ title: 'Professor page', url: 'https://faculty.example.org/people/ada', excerpt: 'Research profile.' }]; } },
+    fetchPage: async (url, _hosts, openWeb) => {
+      calls.push(Boolean(openWeb));
+      return { url, html: '<h1>Dr Ada Lovelace</h1><p>Professor of Computing.</p><p>Dr Ada Lovelace researches distributed systems and network security for resilient systems.</p>' };
+    },
+    now: new Date('2026-11-04T08:00:00.000Z'),
+  });
+  assert.equal(result.state, 'completed');
+  assert.equal(result.counts.saved, 1);
+  assert.equal(leads[0]?.evidenceStatus, 'unverified-host');
+  assert.equal(leads[0]?.approvedForSending, false);
+  assert.equal(leads[0]?.status, 'needs-evidence');
+  assert.equal(promotions, 0);
+  assert.deepEqual(calls, [true]);
+  assert.equal(data.checks.size, 0);
 });

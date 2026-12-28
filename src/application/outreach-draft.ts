@@ -91,6 +91,7 @@ export function createOutreachDraft(input: {
   now?: string;
 }): OutreachDraft {
   const { candidate, profile } = input;
+  if (candidate.evidenceStatus === 'unverified-host') throw new Error('Cannot draft from an unverified host');
   if (!candidate.officialProfileUrl || candidate.status !== 'ready-for-review') {
     throw new Error('A reviewed professor profile is required before drafting');
   }

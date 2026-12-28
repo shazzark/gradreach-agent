@@ -1,3 +1,4 @@
+import { DiscoveryModeSelect } from './discovery-mode-select.tsx';
 import type { CandidateEvidenceTriage, ProfessorCandidate } from '../domain/outreach-queue.ts';
 import type { DiscoveryEvidenceCheck } from '../application/automatic-discovery.ts';
 import { browseLeadsByDiscoveryRegion } from '../application/country-lead-browser.ts';
@@ -13,6 +14,7 @@ function LeadCard({ candidate, recommendation, researchChecks = [] }: { candidat
   return <article className={`${ui.leadCard} break-words`}>
     <div className={ui.cardTopline}><span className={`${ui.tag} ${professor ? ui.professorTag : ''}`}>{professor ? 'Individual professor profile' : view.leadType}</span><span className={ui.status}>Lead status: {view.status}</span></div>
     <h3 className="my-2 break-words font-display text-[17px] font-bold">{view.pageTitle}</h3>
+    {candidate.evidenceStatus === 'unverified-host' ? <p className={ui.warning}><strong>Unverified host.</strong> Review this lead against independent official sources. Accepting the lead does not enable drafting or outreach.</p> : null}
     <dl className="my-3 grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 text-[13px] sm:grid-cols-2">
       <div className="min-w-0 break-words"><dt className={ui.eyebrow}>Saved page title</dt><dd className="m-0">{view.pageTitle}</dd></div>
       <div className="min-w-0 break-words"><dt className={ui.eyebrow}>Professor name</dt><dd className="m-0">{view.professorName}</dd></div>
@@ -39,7 +41,7 @@ function LeadCard({ candidate, recommendation, researchChecks = [] }: { candidat
         const evidenceView = evidenceCardView(item);
         return <div className={`${ui.panel} break-words`} key={`${candidate.id}-${index}`}>
           <div className={ui.cardTopline}><span className={ui.tag}>{item.kind} · Verification: {evidenceView.verification}</span><span className={ui.eyebrow}>Saved: {evidenceView.retrievedDate}</span></div>
-          {evidenceView.sourceUrl ? <p className="break-all"><a className="text-green underline underline-offset-4 hover:text-green-dark" href={evidenceView.sourceUrl} target="_blank" rel="noopener noreferrer" aria-label={`Open official source: ${evidenceView.sourceUrl}`}>{evidenceView.sourceUrl}</a></p> : <p className={ui.muted}>Official source URL unavailable</p>}
+          {evidenceView.sourceUrl ? <p className="break-all"><a className="text-green underline underline-offset-4 hover:text-green-dark" href={evidenceView.sourceUrl} target="_blank" rel="noopener noreferrer" aria-label={`Open evidence source: ${evidenceView.sourceUrl}`}>{evidenceView.sourceUrl}</a></p> : <p className={ui.muted}>Source URL unavailable</p>}
           <p className="[overflow-wrap:anywhere]">{evidenceView.excerptPreview || 'Saved excerpt unavailable'}</p>
           {evidenceView.fullExcerpt.length > evidenceView.excerptPreview.length ? <details className="mt-2 rounded-md border border-line p-3"><summary className="min-h-11 cursor-pointer py-2 font-semibold">Show full saved excerpt</summary><p className="mb-0 [overflow-wrap:anywhere]">{evidenceView.fullExcerpt}</p></details> : null}
         </div>;
@@ -48,7 +50,7 @@ function LeadCard({ candidate, recommendation, researchChecks = [] }: { candidat
     {candidate.status === 'needs-evidence' && !candidate.discoveryReview && evidence.some((item) => ['official-page', 'professor-profile'].includes(item.kind)) ? <>
       <form action={reviewEvidenceAction} className={`${ui.panel} ${ui.stack}`}>
         <h4 className="m-0 font-display text-base font-bold">Review identity and sources</h4>
-        <label className={ui.formLabel}>Professor name exactly as shown on the selected official page<input className={ui.input} name="professorName" maxLength={120} required/></label>
+        <label className={ui.formLabel}>Professor name exactly as shown on the selected page<input className={ui.input} name="professorName" maxLength={120} required/></label>
         <label className={ui.formLabel}>Selected individual profile source<select className={ui.input} name="profileIndex" required>{evidence.map((item, index) => ['official-page', 'professor-profile'].includes(item.kind) ? <option key={index} value={index}>{item.kind}: {evidenceCardView(item).sourceUrl ?? 'Invalid source'}</option> : null)}</select></label>
         <fieldset className={ui.fieldset}><legend className="px-1 text-sm font-semibold">Confirm each evidence source you reviewed</legend>{evidence.map((item, index) => <label className={ui.checkRow} key={index}><input className="mt-1 size-5 shrink-0 accent-green" type="checkbox" name="reviewedSourceIndex" value={index}/><span className="min-w-0 break-words">{item.kind}: {evidenceCardView(item).sourceUrl ?? 'Invalid source'}</span></label>)}</fieldset>
         <input type="hidden" name="candidateId" value={candidate.id}/>
@@ -76,7 +78,7 @@ export function LeadBrowser({ regions, candidates, triage, discoveryChecks = [],
   const leadTypes = [...new Set(candidates.map((candidate) => candidate.leadType).filter((value): value is NonNullable<typeof value> => Boolean(value)))].sort();
   const leadStatuses = [...new Set(candidates.map((candidate) => candidate.status))].sort();
   return <main className="min-w-0">
-    <div className={ui.pageHead}><div><p className={ui.eyebrow}>Research discovery</p><h1 className={ui.pageTitle}>Leads &amp; evidence</h1><p className={ui.pageDescription}>Review saved official pages, professor identities, source excerpts, and human decisions.</p></div><span className={ui.tag}>{candidates.length} saved {candidates.length === 1 ? 'lead' : 'leads'}</span></div>
+    <div className={ui.pageHead}><div><p className={ui.eyebrow}>Research discovery</p><h1 className={ui.pageTitle}>Leads &amp; evidence</h1><p className={ui.pageDescription}>Review saved pages, professor identities, source excerpts, and human decisions.</p></div><span className={ui.tag}>{candidates.length} saved {candidates.length === 1 ? 'lead' : 'leads'}</span></div>
     <form id="triage-form" action={runEvidenceTriageAction}/>
     {state === 'unavailable' ? <p className={ui.warning} role="status">The requested operation could not be completed. Check the selected record and server configuration.</p> : state === 'saved' ? <p className={ui.note} role="status">The requested operation completed.</p> : null}
     <section className={`${ui.panel} ${ui.section}`}>
@@ -88,7 +90,7 @@ export function LeadBrowser({ regions, candidates, triage, discoveryChecks = [],
         <button className={ui.primaryButton} type="submit">Apply filters</button>
       </form>
       <div className="mt-5 rounded-2xl border border-line bg-paper p-4"><p className={ui.eyebrow}>Configured country coverage</p><div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">{coverage.map((item) => <p className="m-0 break-words text-sm" key={item.country}><strong>{item.country}:</strong> {item.status === 'verified' ? `covered (${item.officialHosts.join(', ')})` : item.message}</p>)}</div></div>
-      {discoverable.length ? <div className="mt-5 rounded-2xl border border-line bg-paper p-4 sm:flex sm:items-center sm:justify-between sm:gap-5"><div className="mb-3 min-w-0 sm:mb-0"><p className={ui.eyebrow}>Bounded evidence gathering</p><p className="mb-0 mt-1 text-sm text-muted">One request capped at three results. A named professor profile and a matching research quote must come from linked, allowlisted official pages.</p></div><form action={runDiscoveryAction} className="flex min-w-0 flex-wrap items-end gap-2"><label className={`${ui.formLabel} min-w-[170px] flex-1`}>Configured country<select className={ui.input} name="region" required>{discoverable.map((region) => <option value={region} key={region}>{region}</option>)}</select></label><button className={ui.secondaryButton} type="submit">Prepare evidence</button></form></div> : <p className={`${ui.warning} mt-4`}>Discovery is skipped for every selected country because none has a verified exact official host.</p>}
+      {discoverable.length ? <div className="mt-5 rounded-2xl border border-line bg-paper p-4 sm:flex sm:items-center sm:justify-between sm:gap-5"><div className="mb-3 min-w-0 sm:mb-0"><p className={ui.eyebrow}>Bounded evidence gathering</p><p className="mb-0 mt-1 text-sm text-muted">Up to three results per request. Hybrid uses up to two requests. Unverified hosts require human review.</p></div><form action={runDiscoveryAction} className="flex min-w-0 flex-wrap items-end gap-2"><label className={`${ui.formLabel} min-w-[170px] flex-1`}>Configured country<select className={ui.input} name="region" required>{discoverable.map((region) => <option value={region} key={region}>{region}</option>)}</select></label><DiscoveryModeSelect/><button className={ui.secondaryButton} type="submit">Prepare evidence</button></form></div> : <p className={`${ui.warning} mt-4`}>Discovery is skipped for every selected country because none has a verified exact official host.</p>}
     </section>
     {selection ? <>
       <section className={ui.section}><p className={ui.note}>Discovery target: <strong>{selection.region}</strong>. Each recommendation separately reports affiliation evidence from its exact official profile host.</p><h2 className={ui.sectionTitle}>Individual professor profiles ({selection.professors.length})</h2>

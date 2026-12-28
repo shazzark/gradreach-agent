@@ -155,6 +155,17 @@ export class AutomaticDiscoveryScheduleRepository {
   private readonly collection: Collection<StoredDiscoverySchedule>;
   constructor(collection: Collection<StoredDiscoverySchedule>) { this.collection = collection; }
   async get(): Promise<DiscoverySchedule | undefined> { return (await this.collection.findOne({ _id: 'automatic-discovery' }))?.schedule; }
+  // One shared counter per schedule-local day. Seed from existing run history
+  // on upgrade, then atomically claim a slot before each provider request.
+  async reserveSearch(day: string, used: number, limit: number): Promise<boolean> {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('Invalid discovery day');
+    const field = `dailySearches.${day}`;
+    await this.collection.updateOne({ _id: 'automatic-discovery' },
+      { $max: { [field]: used }, $setOnInsert: { updatedAt: new Date() } }, { upsert: true });
+    const claim = await this.collection.updateOne({ _id: 'automatic-discovery', [field]: { $lt: limit } },
+      { $inc: { [field]: 1 } });
+    return claim.modifiedCount === 1;
+  }
   async save(schedule: DiscoverySchedule): Promise<void> {
     await this.collection.updateOne({ _id: 'automatic-discovery' }, { $set: { schedule, updatedAt: new Date() }, $setOnInsert: { _id: 'automatic-discovery' } }, { upsert: true });
   }
