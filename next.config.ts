@@ -1,4 +1,6 @@
 import type { NextConfig } from 'next';
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_SERVER } from 'next/constants.js';
+import { checkAuthStartup } from './src/web/auth-startup.ts';
 
 const config: NextConfig = {
   poweredByHeader: false,
@@ -20,4 +22,10 @@ const config: NextConfig = {
   },
 };
 
-export default config;
+export default function nextConfig(phase: string): NextConfig {
+  // Next has loaded its environment files before evaluating the server phase.
+  if (phase === PHASE_DEVELOPMENT_SERVER || phase === PHASE_PRODUCTION_SERVER) {
+    checkAuthStartup(phase === PHASE_DEVELOPMENT_SERVER);
+  }
+  return config;
+}

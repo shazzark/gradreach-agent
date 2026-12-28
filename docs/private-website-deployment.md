@@ -2,9 +2,11 @@
 
 ## Current state
 
-The Next.js site and owner-only authorization code are prepared locally. No deployment has been created, no Google OAuth consent has occurred, and no production secrets have been entered. Deployment requires the owner to use their Google, hosting, and Atlas accounts. The owner-only policy must remain enabled in every environment.
+The Next.js site and owner-only authorization code are prepared locally. No deployment has been created, no Google OAuth consent has occurred, and no production secrets have been entered. Deployment requires the owner to use their Google, hosting, and Atlas accounts. Deployed environments require owner sign-in.
 
 ## Google website sign-in
+
+GRADREACH_DEV_BYPASS_AUTH=true is a development-only switch. It is refused when NODE_ENV=production. Never set it in a deployment.
 
 Create a separate Google OAuth client for website sign-in:
 

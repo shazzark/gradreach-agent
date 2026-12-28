@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { auth } from '../../auth.ts';
-import { canStartGoogleSignIn, isOwnerSession } from '../../src/web/owner-access.ts';
+import { canStartGoogleSignIn, getRequestOwnerSession, isOwnerSession } from '../../src/web/owner-access.ts';
 import { startGoogleSignIn } from './actions.ts';
 import { DEFAULT_WORKSPACE_PATH, safeWorkspaceReturnPath } from '../../src/web/owner-access.ts';
 import { ui } from '../../src/web/ui-classes.ts';
@@ -8,7 +8,7 @@ import { ui } from '../../src/web/ui-classes.ts';
 export const dynamic = 'force-dynamic';
 
 export default async function SignInPage({ searchParams }: { searchParams: Promise<{ callbackUrl?: string }> }) {
-  const session = await auth();
+  const session = await getRequestOwnerSession(auth);
   if (isOwnerSession(session, process.env.GRADREACH_OWNER_EMAIL)) redirect(DEFAULT_WORKSPACE_PATH);
   const query = await searchParams;
   const callbackUrl = safeWorkspaceReturnPath(query.callbackUrl);

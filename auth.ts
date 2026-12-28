@@ -1,6 +1,6 @@
 import NextAuth from 'next-auth';
 import Google from 'next-auth/providers/google';
-import { GOOGLE_SIGN_IN_SCOPES, isAllowedGoogleSignIn, isOwnerSession, isPublicWebsitePath, isVerifiedGoogleOwner } from './src/web/owner-access.ts';
+import { GOOGLE_SIGN_IN_SCOPES, isAllowedGoogleSignIn, isOwnerSession, isPublicWebsitePath, matchesConfiguredOwner, isVerifiedGoogleOwner } from './src/web/owner-access.ts';
 
 export { GOOGLE_SIGN_IN_SCOPES };
 
@@ -19,14 +19,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.ownerAllowed = isVerifiedGoogleOwner(profile, process.env.GRADREACH_OWNER_EMAIL);
       }
       token.ownerAllowed = token.ownerAllowed === true
-        && isOwnerSession({ user: { email: token.email, isOwner: true } }, process.env.GRADREACH_OWNER_EMAIL);
+        && matchesConfiguredOwner({ user: { email: token.email, isOwner: true } }, process.env.GRADREACH_OWNER_EMAIL);
       return token;
     },
     async session({ session, token }) {
       session.user = {
         ...session.user,
         isOwner: token.ownerAllowed === true
-          && isOwnerSession({ user: { email: token.email, isOwner: true } }, process.env.GRADREACH_OWNER_EMAIL),
+          && matchesConfiguredOwner({ user: { email: token.email, isOwner: true } }, process.env.GRADREACH_OWNER_EMAIL),
       };
       return session;
     },
