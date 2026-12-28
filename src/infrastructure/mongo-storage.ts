@@ -155,6 +155,21 @@ export class AutomaticDiscoveryScheduleRepository {
   private readonly collection: Collection<StoredDiscoverySchedule>;
   constructor(collection: Collection<StoredDiscoverySchedule>) { this.collection = collection; }
   async get(): Promise<DiscoverySchedule | undefined> { return (await this.collection.findOne({ _id: 'automatic-discovery' }))?.schedule; }
+  async acquireManualSearch(token: string): Promise<boolean> {
+    try {
+      await this.collection.updateOne({ _id: 'automatic-discovery' }, { $setOnInsert: { updatedAt: new Date() } }, { upsert: true });
+    } catch (error) {
+      if (!(typeof error === 'object' && error !== null && 'code' in error && error.code === 11000)) throw error;
+    }
+    const result = await this.collection.updateOne(
+      { _id: 'automatic-discovery', $or: [{ manualSearch: { $exists: false } }, { 'manualSearch.expiresAt': { $lt: new Date() } }] },
+      { $set: { manualSearch: { token, expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000) } } },
+    );
+    return result.modifiedCount === 1;
+  }
+  async releaseManualSearch(token: string): Promise<void> {
+    await this.collection.updateOne({ _id: 'automatic-discovery', 'manualSearch.token': token }, { $unset: { manualSearch: '' } });
+  }
   // One shared counter per schedule-local day. Seed from existing run history
   // on upgrade, then atomically claim a slot before each provider request.
   async reserveSearch(day: string, used: number, limit: number): Promise<boolean> {
@@ -176,6 +191,10 @@ export class AutomaticDiscoveryRunRepository {
   constructor(collection: Collection<StoredDiscoveryRun>) { this.collection = collection; }
   async list(limit: number): Promise<DiscoveryRun[]> {
     return (await this.collection.find({ 'run.system': { $ne: 'opportunity' } }).sort({ 'run.startedAt': -1 }).limit(Math.max(1, Math.min(100, limit))).toArray()).map((item) => item.run as DiscoveryRun);
+  }
+  async get(id: string): Promise<DiscoveryRun | undefined> {
+    const record = await this.collection.findOne({ _id: id, 'run.system': { $ne: 'opportunity' } });
+    return record?.run as DiscoveryRun | undefined;
   }
   async claim(run: DiscoveryRun): Promise<boolean> {
     try { await this.collection.insertOne({ _id: run.id, run, updatedAt: new Date() }); return true; }
@@ -208,11 +227,11 @@ export class AutomaticDiscoveryRunRepository {
     const updated = [...outcomes.filter((item) => item.country !== outcome.country), outcome];
     await this.collection.updateOne({ _id: runId, 'run.state': 'running' }, { $set: { 'run.countryOutcomes': updated, updatedAt: new Date() } });
   }
-  async recordProgress(runId: string, counts: DiscoveryRun['counts']): Promise<void> {
+  async recordProgress(runId: string, counts: DiscoveryRun['counts'], stage?: DiscoveryRun['progressStage']): Promise<void> {
     const bounded = Object.fromEntries(Object.entries(counts).filter(([key, value]) =>
       ['searches', 'results', 'saved', 'duplicates', 'rejections', 'fetchFailures', 'inspected', 'inspectionFailures', 'pageFetches', 'professorsSaved', 'leadsSaved'].includes(key) && Number.isInteger(value) && value >= 0,
     ));
-    await this.collection.updateOne({ _id: runId, 'run.state': 'running' }, { $set: { 'run.counts': bounded, updatedAt: new Date() } });
+    await this.collection.updateOne({ _id: runId, 'run.state': 'running' }, { $set: { 'run.counts': bounded, ...(stage ? { 'run.progressStage': stage } : {}), updatedAt: new Date() } });
   }
   async recoverInterrupted(before: string, finishedAt: string): Promise<number> {
     const result = await this.collection.updateMany(
