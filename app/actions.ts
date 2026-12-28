@@ -132,10 +132,6 @@ export async function rejectLeadAction(form: FormData): Promise<never> {
 }
 
 export async function startManualSearchAction(form: FormData): Promise<{ runId?: string; error?: string }> {
-export async function runDiscoveryAction(form: FormData): Promise<never> {
-  const region = text(form, 'region');
-  const hosts = OFFICIAL_HOSTS_BY_REGION[region as keyof typeof OFFICIAL_HOSTS_BY_REGION];
-  if (!hosts) return actionRedirect('/leads', 'unavailable');
   try {
     const region = text(form, 'region');
     const mode = parseDiscoveryMode(form.get('mode'));
@@ -182,27 +178,6 @@ export async function runDiscoveryAction(form: FormData): Promise<never> {
 export async function runDiscoveryAction(form: FormData): Promise<never> {
   const result = await startManualSearchAction(form);
   return actionRedirect('/discovery', result.error ? 'unavailable' : 'discovered');
-      if (!profile || !profile.applicant.target.countries.includes(region)) throw new Error('Region is not configured');
-      const result = await runManualDiscovery({
-        mode: parseDiscoveryMode(form.get('mode')),
-        repositories: {
-          candidates: repositories.candidates, profile: repositories.profiles,
-          schedule: repositories.discoverySchedule, runs: repositories.discoveryRuns, checks: repositories.discoveryChecks,
-        },
-        configuredCountries: profile.applicant.target.countries,
-        verifiedCountries: Object.keys(OFFICIAL_HOSTS_BY_REGION),
-        officialHostsByRegion: { [region]: [...hosts] },
-        countryCodesByRegion: {},
-        provider: new BraveSearchProvider(),
-        fetchPage: (url, allowed, openWeb) => fetchOfficialPage(url, allowed, fetch, undefined, openWeb),
-        onProgress: publishJobProgress,
-        onResultDiagnostic: appendPhase3ResultDiagnostic,
-      }, region);
-      if (result.state !== 'completed') throw new Error('Discovery unavailable');
-    });
-  } catch (error) { return handleActionFailure(error, '/leads'); }
-  revalidatePath('/discovery');
-  return actionRedirect('/leads');
 }
 
 export async function runEvidenceTriageAction(form: FormData): Promise<never> {
