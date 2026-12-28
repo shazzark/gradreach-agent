@@ -195,6 +195,7 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     stage = 'discovery_run_diagnostic_storage';
     const discoveryRun = {
       id: 'synthetic-diagnostic-run', hostless: true, mode: 'hybrid' as const, scheduledFor: '2026-10-20T09:00:00.000Z', startedAt: '2026-10-20T09:00:00.000Z',
+      id: 'synthetic-diagnostic-run', mode: 'hybrid' as const, scheduledFor: '2026-10-20T09:00:00.000Z', startedAt: '2026-10-20T09:00:00.000Z',
       country: 'Synthetic country', state: 'completed' as const,
       counts: { searches: 1, results: 1, saved: 0, duplicates: 0, rejections: 1, fetchFailures: 0, inspected: 0, inspectionFailures: 0 },
       resultDiagnostics: [{ resultNumber: 1, stage: 'professor_evidence' as const, reason: 'no_named_professor_identity' }],

@@ -4,6 +4,7 @@ import { parseApplicantProfile } from '../src/domain/applicant-profile.ts';
 import { candidateReadinessIssue, type ProfessorCandidate } from '../src/domain/outreach-queue.ts';
 import { createOutreachDraft } from '../src/application/outreach-draft.ts';
 import { approveCandidateForQueue } from '../src/application/outreach-review.ts';
+import type { ProfessorCandidate } from '../src/domain/outreach-queue.ts';
 import { DEFAULT_DISCOVERY_SCHEDULE, DISCOVERY_LIMITS, MAX_DAILY_SEARCHES, discoveryRunFailureLabel, discoverySlot, inspectSavedUnreviewedLeads, runManualDiscovery, runAutomaticDiscovery, searchesUsedOnDay, selectNextDiscoveryBatch, validateDiscoverySchedule, type DiscoveryRun, type DiscoverySchedule } from '../src/application/automatic-discovery.ts';
 import { failureForHttpStatus } from '../src/infrastructure/sanitized-failure.ts';
 import { OFFICIAL_HOSTS_BY_REGION } from '../src/config/official-host-allowlist.ts';

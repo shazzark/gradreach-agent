@@ -141,6 +141,8 @@ export function validateDiscoverySchedule(value: DiscoverySchedule, configuredCo
   if (!Array.isArray(value.countries) || value.countries.length > 45 || new Set(value.countries).size !== value.countries.length ||
       value.countries.some((country) => !configuredCountries.includes(country))) throw new Error('countries must be unique configured countries');
   // An empty selection rotates through the configured countries eligible for this mode.
+  // An enabled schedule may leave `countries` empty: scheduled runs then rotate through every configured country with a
+  // verified official host, which is the default state of a fresh schedule.
   return { ...structuredClone(value), mode: parseDiscoveryMode(value.mode) };
 }
 
@@ -182,6 +184,7 @@ export interface AutomaticDiscoveryRepositories {
     reserveSearch?(day: string, used: number, limit: number): Promise<boolean>;
   };
   runs: { list(limit: number): Promise<DiscoveryRun[]>; claim(run: DiscoveryRun): Promise<boolean>; finish(run: DiscoveryRun): Promise<void>; recordDiagnostic?(runId: string, diagnostic: DiscoveryResultDiagnostic): Promise<void>; recordCountryOutcome?(runId: string, outcome: NonNullable<DiscoveryRun['countryOutcomes']>[number]): Promise<void>; recordProgress?(runId: string, counts: DiscoveryRun['counts'], stage?: JobProgressStage): Promise<void>; recoverInterrupted?(before: string, finishedAt: string): Promise<number> };
+  runs: { list(limit: number): Promise<DiscoveryRun[]>; claim(run: DiscoveryRun): Promise<boolean>; finish(run: DiscoveryRun): Promise<void>; recordDiagnostic?(runId: string, diagnostic: DiscoveryResultDiagnostic): Promise<void>; recordCountryOutcome?(runId: string, outcome: NonNullable<DiscoveryRun['countryOutcomes']>[number]): Promise<void>; recordProgress?(runId: string, counts: DiscoveryRun['counts']): Promise<void>; recoverInterrupted?(before: string, finishedAt: string): Promise<number> };
   checks: { has(candidateId: string, runId: string): Promise<boolean>; list(limit: number): Promise<DiscoveryEvidenceCheck[]>; save(value: DiscoveryEvidenceCheck): Promise<void> };
   confirmedProfessors?: { upsert(value: ConfirmedProfessor & { researchOutcome?: 'matched' | 'evidence_found_no_match' | 'no_research_evidence' | 'fetch_failed' | 'not_evaluated' }): Promise<string> };
 }
@@ -202,6 +205,7 @@ export function selectNextDiscoveryBatch(
   const attempted = new Set(runs.flatMap((run) => run.trigger !== 'manual' && run.country ? [run.country] : []));
   const eligible = eligibleCountries(parseDiscoveryMode(schedule.mode), configuredCountries, verifiedCountries);
   const ordered = [...new Set([...schedule.countries, ...eligible])];
+  const ordered = [...new Set([...schedule.countries, ...configuredCountries])];
   return ordered
     .filter((country) => eligible.includes(country) && !attempted.has(country))
     .slice(0, DISCOVERY_COUNTRY_BATCH_SIZE);
@@ -301,6 +305,10 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
   const counts = emptyDiscoveryCounts();
   const run: DiscoveryRun = { id: runId, slotId, workerId: input.workerId ?? `pid:${process.pid}`, ...(input.taskName ? { taskName: input.taskName } : {}), mode, trigger: options.manual ? 'manual' : 'scheduled', runKind: 'country', scheduledFor: slot, startedAt: now.toISOString(), country,
     ...(!options.manual ? { hostless: !input.officialHostsByRegion[country]?.length } : {}), state: 'running', counts };
+  // A run never exceeds the per-run limit, even when the remaining daily budget is larger.
+  const searchBudget = Math.min(Math.max(1, options.searchBudget ?? DISCOVERY_LIMITS.searchesPerRun), DISCOVERY_LIMITS.searchesPerRun);
+  const counts = emptyDiscoveryCounts();
+  const run: DiscoveryRun = { id: runId, slotId, workerId: input.workerId ?? `pid:${process.pid}`, ...(input.taskName ? { taskName: input.taskName } : {}), mode, trigger: options.manual ? 'manual' : 'scheduled', runKind: 'country', scheduledFor: slot, startedAt: now.toISOString(), country, state: 'running', counts };
   if (!await input.repositories.runs.claim(run)) return undefined;
   let progressStage: JobProgressStage = 'starting';
   const publish = (state: JobProgressState, stage: JobProgressStage, completed: number, total: number) => {
@@ -367,6 +375,7 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
         },
         saveOnlyProfessorProfiles: true,
         onOfficialPageFetch: async () => { publish('running', 'fetching_pages', Math.min(officialPageFetches, DISCOVERY_LIMITS.inspectionsPerRun), DISCOVERY_LIMITS.inspectionsPerRun); officialPageFetches += 1; counts.pageFetches = officialPageFetches; await persistProgress(); },
+        onOfficialPageFetch: async () => { officialPageFetches += 1; counts.pageFetches = officialPageFetches; await persistProgress(); },
         shouldSaveCandidate: (candidate) => passesDiscoveryInterestGate({ candidate, researchInterests, checkedAt: now.toISOString() }),
         onCandidatePreview: async (preview) => {
           if (!seenResults.has(preview.resultNumber)) {
@@ -392,7 +401,6 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
           const fetchFailed = preview.reasonCode === 'official_page_fetch_failed';
           const insertState = await input.repositories.confirmedProfessors.upsert({ stableId, name: preview.name.slice(0, 160), institution: institutionForOfficialSource(country, preview.officialProfileSource) ?? country, country, officialProfileUrl: preview.officialProfileSource, researchEvidence: officialResearch, researchStatus: interestMatched ? 'matched' : researchEvidenceFound ? 'evidence_found_but_not_matched' : fetchFailed ? 'not_evaluated' : 'no_research_evidence', researchStatusExplanation: interestMatched ? 'Official research evidence matched at least one saved interest.' : researchEvidenceFound ? 'Official research evidence was found; no saved interest matched.' : fetchFailed ? 'Identity was confirmed, but the official evidence request failed.' : 'Identity was confirmed on an official profile; no research evidence was found.', researchOutcome: interestMatched ? 'matched' : researchEvidenceFound ? 'evidence_found_no_match' : fetchFailed ? 'fetch_failed' : 'no_research_evidence', duplicate: false, sourceReports: [`automatic-discovery:${slotId}`], localOwnerDecision: 'pending', approved: false, queued: false, sent: false });
           if (insertState === 'inserted') counts.professorsSaved = (counts.professorsSaved ?? 0) + 1;
-          if (insertState === 'inserted') savedProfessorIds.add(stableId);
           const current = resultDiagnostics.find((item) => item.resultNumber === preview.resultNumber);
           if (!current) return;
           await persistDiagnostic({ ...current, savedRecords: [...(current.savedRecords ?? []).filter((item) => item.kind !== 'confirmed_professor'), { kind: 'confirmed_professor', id: stableId }] });
@@ -443,6 +451,7 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
       });
     }
     const completed = { ...run, savedLeadIds: [...savedIds], savedProfessorIds: [...savedProfessorIds], ...(targetingMode ? { targetingMode } : {}), state: 'completed' as const,
+    const completed = { ...run, ...(targetingMode ? { targetingMode } : {}), state: 'completed' as const,
       completedAt: new Date().toISOString(), counts, resultDiagnostics };
     await input.repositories.runs.finish(completed);
     publish('completed', 'completed', 1, 1);
@@ -507,6 +516,7 @@ export async function inspectSavedUnreviewedLeads(input: {
 
 export async function runManualDiscovery(input: AutomaticDiscoveryInput, country: string) {
   if (!input.configuredCountries.includes(country) || (parseDiscoveryMode(input.mode) === 'allowlist' && !input.verifiedCountries.includes(country))) throw new Error('Invalid discovery country');
+  if (!input.configuredCountries.includes(country) || !input.verifiedCountries.includes(country)) throw new Error('Invalid discovery country');
   const now = input.now ?? new Date();
   const schedule = await input.repositories.schedule.get() ?? DEFAULT_DISCOVERY_SCHEDULE;
   const usedToday = searchesUsedOnDay(schedule, await input.repositories.runs.list(100), now);
@@ -525,6 +535,9 @@ export async function runAutomaticDiscovery(input: AutomaticDiscoveryInput) {
     ...schedule, mode,
     countries: schedule.countries.filter((country) => input.configuredCountries.includes(country)),
   }, input.configuredCountries);
+  const schedule = await input.repositories.schedule.get();
+  const current = validateDiscoverySchedule(schedule ?? DEFAULT_DISCOVERY_SCHEDULE, input.configuredCountries);
+  const mode = parseDiscoveryMode(input.mode ?? current.mode);
   input = { ...input, mode };
   const counts = emptyDiscoveryCounts();
   if (!current.enabled || current.paused) return { state: 'paused' as const, counts };
@@ -584,6 +597,10 @@ export async function runAutomaticDiscovery(input: AutomaticDiscoveryInput) {
   const scheduledCountries = schedule.countries.length ? current.countries : input.configuredCountries;
   const countries = eligibleCountries(mode, scheduledCountries, input.verifiedCountries);
   if (countries.length === 0) return { state: 'failed' as const, counts, failureCode: mode === 'allowlist' ? 'no_verified_country' : 'no_configured_country' };
+  // An empty country list is the documented default: rotate through every configured country with a verified host.
+  const scheduledCountries = current.countries.length ? current.countries : input.configuredCountries;
+  const countries = scheduledCountries.filter((country) => input.configuredCountries.includes(country) && input.verifiedCountries.includes(country));
+  if (countries.length === 0) return { state: 'failed' as const, counts, failureCode: 'no_verified_country' };
   const priorCountry = previousRuns.find((run) => run.trigger !== 'manual' && run.state === 'completed')?.country;
   const previousIndex = countries.indexOf(priorCountry ?? '');
   const country = countries[previousIndex < 0 ? 0 : (previousIndex + 1) % countries.length]!;

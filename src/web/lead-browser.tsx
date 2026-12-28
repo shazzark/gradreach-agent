@@ -1,5 +1,6 @@
 import { NewDiscoveryBadge } from './new-discovery-badge.tsx';
 import { matchesDiscoveryFreshness, type discoveryFreshness } from './discovery-freshness.ts';
+import { DiscoveryModeSelect } from './discovery-mode-select.tsx';
 import type { CandidateEvidenceTriage, ProfessorCandidate } from '../domain/outreach-queue.ts';
 import type { DiscoveryEvidenceCheck } from '../application/automatic-discovery.ts';
 import { browseLeadsByDiscoveryRegion } from '../application/country-lead-browser.ts';
@@ -15,6 +16,7 @@ function LeadCard({ candidate, recommendation, researchChecks = [], newAt }: { c
   return <article className={`${ui.leadCard} break-words`}>
     <div className={ui.cardTopline}><span className={`${ui.tag} ${professor ? ui.professorTag : ''}`}>{professor ? 'Individual professor profile' : view.leadType}</span><span className={ui.status}>Lead status: {view.status}</span></div>
     <h3 className="my-2 break-words font-display text-[17px] font-bold">{view.pageTitle}</h3><NewDiscoveryBadge timestamp={newAt}/>
+    <h3 className="my-2 break-words font-display text-[17px] font-bold">{view.pageTitle}</h3>
     {candidate.evidenceStatus === 'unverified-host' ? <p className={ui.warning}><strong>Unverified host.</strong> Review this lead against independent official sources. Accepting the lead does not enable drafting or outreach.</p> : null}
     <dl className="my-3 grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 text-[13px] sm:grid-cols-2">
       <div className="min-w-0 break-words"><dt className={ui.eyebrow}>Saved page title</dt><dd className="m-0">{view.pageTitle}</dd></div>
@@ -94,6 +96,7 @@ export function LeadBrowser({ regions, candidates, triage, discoveryChecks = [],
       </form>
       <div className="mt-5 rounded-2xl border border-line bg-paper p-4"><p className={ui.eyebrow}>Configured country coverage</p><div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">{coverage.map((item) => <p className="m-0 break-words text-sm" key={item.country}><strong>{item.country}:</strong> {item.status === 'verified' ? `covered (${item.officialHosts.join(', ')})` : item.message}</p>)}</div></div>
       <p className="mt-5 text-sm"><a className="font-semibold text-green underline" href="/discovery">Start a manual web search</a></p>
+      {discoverable.length ? <div className="mt-5 rounded-2xl border border-line bg-paper p-4 sm:flex sm:items-center sm:justify-between sm:gap-5"><div className="mb-3 min-w-0 sm:mb-0"><p className={ui.eyebrow}>Bounded evidence gathering</p><p className="mb-0 mt-1 text-sm text-muted">Up to three results per request. Hybrid uses up to two requests. Unverified hosts require human review.</p></div><form action={runDiscoveryAction} className="flex min-w-0 flex-wrap items-end gap-2"><label className={`${ui.formLabel} min-w-[170px] flex-1`}>Configured country<select className={ui.input} name="region" required>{discoverable.map((region) => <option value={region} key={region}>{region}</option>)}</select></label><DiscoveryModeSelect/><button className={ui.secondaryButton} type="submit">Prepare evidence</button></form></div> : <p className={`${ui.warning} mt-4`}>Discovery is skipped for every selected country because none has a verified exact official host.</p>}
     </section>
     {selection ? <>
       <section className={ui.section}><p className={ui.note}>Discovery target: <strong>{selection.region}</strong>. Each recommendation separately reports affiliation evidence from its exact official profile host.</p><h2 className={ui.sectionTitle}>Individual professor profiles ({selection.professors.length})</h2>
