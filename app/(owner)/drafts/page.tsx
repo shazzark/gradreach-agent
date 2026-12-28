@@ -18,7 +18,9 @@ function savedDraft(value: string | undefined): SavedDraft | undefined {
 
 export default async function DraftsPage({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
   const [{ candidates }, query] = await Promise.all([getOwnerWorkspace(), searchParams]);
-  const reviewCandidates = candidates.filter((candidate) => candidate.status === 'ready-for-review' || Boolean(candidate.personalizedDraft));
+  const reviewCandidates = candidates.filter((candidate) =>
+    candidate.evidenceStatus !== 'unverified-host' && (candidate.status === 'ready-for-review' || Boolean(candidate.personalizedDraft)),
+  );
   return <main className="min-w-0">
     <div className={ui.pageHead}><div><p className={ui.eyebrow}>Human review required</p><h1 className={ui.pageTitle}>Draft review</h1><p className={ui.pageDescription}>Check each saved draft and its source before taking an individual approval action. Saving a draft never approves or sends it.</p></div><span className={ui.tag}>{reviewCandidates.length} to review</span></div>
     {query.state === 'unavailable' ? <p className={ui.warning} role="status">Draft operation was not completed. Verify the source evidence and candidate state.</p> : query.state === 'saved' ? <p className={ui.note} role="status">Draft operation completed.</p> : null}

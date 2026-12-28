@@ -50,7 +50,9 @@ Never print or commit `.env`, API keys, OAuth client material, access/refresh to
 
 ## Research and private website
 
-Phase 3 requires a Brave API key and reviewed exact-host allowlists for every configured country. Search results stay unverified until a human reviews official sources. Program assessment never converts GPA scales or assumes funding/affordability. The website can optionally send selected bounded official excerpts and configured research interests to Gemini for evidence triage when the owner explicitly submits that action. Recommendations remain advisory. Drafts use the deterministic source-cited template and must pass evidence checks and explicit human approval.
+Discovery requires a Brave API key. Choose a scheduled or one-time mode on `/discovery`, or start a one-time search on `/leads`. **Allowlist** is the default and restricts results to reviewed exact hosts. **Open web** removes the site filter. **Hybrid** searches the allowlist first and spends one additional search on the open web when budget remains. All modes share the same daily limit. See the [discovery envelope](docs/phase-8-discovery-envelope.md#open-web-discovery) for host trust and review rules.
+
+Search results stay unverified until a human reviews official sources. Program assessment never converts GPA scales or assumes funding/affordability. The website can optionally send selected bounded official excerpts and configured research interests to Gemini for evidence triage when the owner explicitly submits that action. Recommendations remain advisory. Drafts use the deterministic source-cited template and must pass evidence checks and explicit human approval.
 
 For local development, configure the server-side website settings and `MONGODB_URI`, ensure the `primary` applicant profile exists in `gradreach`, then run:
 

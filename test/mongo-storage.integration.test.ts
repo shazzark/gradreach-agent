@@ -133,7 +133,8 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
 
     stage = 'candidate_storage';
     await repositories.candidates.save(sampleCandidate('candidate-a', 'a@example.edu'));
-    await repositories.candidates.save(sampleCandidate('candidate-b', 'b@example.edu'));
+    await repositories.candidates.save({ ...sampleCandidate('candidate-b', 'b@example.edu'), evidenceStatus: 'unverified-host' });
+    assert.equal((await repositories.candidates.get('candidate-b'))?.evidenceStatus, 'unverified-host');
     assert.deepEqual((await repositories.candidates.list()).map((candidate) => candidate.id), ['candidate-a', 'candidate-b']);
     assert.deepEqual(await repositories.candidates.get('candidate-a'), sampleCandidate('candidate-a', 'a@example.edu'));
     await assert.rejects(
@@ -182,7 +183,7 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
 
     stage = 'discovery_run_diagnostic_storage';
     const discoveryRun = {
-      id: 'synthetic-diagnostic-run', scheduledFor: '2026-10-20T09:00:00.000Z', startedAt: '2026-10-20T09:00:00.000Z',
+      id: 'synthetic-diagnostic-run', mode: 'hybrid' as const, scheduledFor: '2026-10-20T09:00:00.000Z', startedAt: '2026-10-20T09:00:00.000Z',
       country: 'Synthetic country', state: 'completed' as const,
       counts: { searches: 1, results: 1, saved: 0, duplicates: 0, rejections: 1, fetchFailures: 0, inspected: 0, inspectionFailures: 0 },
       resultDiagnostics: [{ resultNumber: 1, stage: 'professor_evidence' as const, reason: 'no_named_professor_identity' }],

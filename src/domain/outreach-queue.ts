@@ -28,6 +28,8 @@ export interface ProfessorCandidate {
   eligibilitySourceUrl?: string;
   sourceCheckedAt?: string;
   discoveryEvidence?: DiscoveryEvidence[];
+  /** A human lead review does not establish the authority of an open-web source. */
+  evidenceStatus?: 'unverified-host' | 'trusted-host';
   /** Human discovery decision; independent of evidence triage and outreach approval. */
   discoveryReview?: { decision: 'accepted' | 'rejected'; reviewedAt: string };
   fitSummary?: string;
@@ -136,6 +138,7 @@ function hasSecureUrl(value: string | undefined): value is string {
 }
 
 export function candidateReadinessIssue(candidate: ProfessorCandidate): string | undefined {
+  if (candidate.evidenceStatus === 'unverified-host') return 'evidence from an unverified host is for human review only';
   if (!candidate.approvedForSending || candidate.status !== 'approved') {
     return 'not approved for sending';
   }

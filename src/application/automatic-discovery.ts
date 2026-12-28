@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { parseDiscoveryMode } from '../domain/discovery-scheduling.ts';
 import type { ApplicantProfile } from '../domain/applicant-profile.ts';
 import type { ProfessorCandidate } from '../domain/outreach-queue.ts';
 import type { SearchProvider } from '../infrastructure/brave-search-provider.ts';
-import { discoverProfessorCandidates, extractOfficialPageExcerpt } from './research-discovery.ts';
+import { discoverProfessorCandidates, extractOfficialPageExcerpt, type DiscoveryMode } from './research-discovery.ts';
 import { safeFailureRecord } from '../infrastructure/sanitized-failure.ts';
-import { prepareFetchedProfessorEvidence, prepareSavedProfessorEvidence, type ProfessorResearchEvidencePackage } from './professor-research-evidence.ts';
+import { prepareFetchedProfessorEvidence, passesDiscoveryInterestGate, persistPreparedProfessorEvidence, type ProfessorResearchEvidencePackage } from './professor-research-evidence.ts';
 import type { ConfirmedProfessor } from './confirmed-professors.ts';
 import { institutionForOfficialSource } from '../config/official-host-allowlist.ts';
 import type { JobProgressEvent, JobProgressStage, JobProgressState } from '../domain/job-progress.ts';
@@ -19,7 +20,10 @@ function progressEvent(runId: string, state: JobProgressState, stage: JobProgres
 }
 
 export type DiscoveryFrequency = 'daily' | 'weekly';
+export { parseDiscoveryMode, type DiscoveryMode } from '../domain/discovery-scheduling.ts';
+
 export interface DiscoverySchedule {
+  mode?: DiscoveryMode;
   enabled: boolean;
   paused: boolean;
   /** Finite one-sweep operation; each due slot claims up to five queued countries. */
@@ -73,6 +77,7 @@ export interface DiscoveryResultDiagnostic {
   savedRecords?: Array<{ kind: 'confirmed_professor' | 'qualified_lead'; id: string }>;
 }
 export interface DiscoveryRun {
+  mode?: DiscoveryMode;
   id: string;
   slotId?: string;
   workerId?: string;
@@ -86,7 +91,7 @@ export interface DiscoveryRun {
   countries?: string[];
   countryOutcomes?: Array<{ country: string; runId: string; state: 'completed' | 'failed'; failureCode?: string; counts: DiscoveryRun['counts'] }>;
   targetingMode?: 'api_country' | 'query_and_host';
-  /** Bounded, content-free diagnostics for the request's at most three results. */
+  /** Bounded, content-free diagnostics shared across both search legs. */
   resultDiagnostics?: DiscoveryResultDiagnostic[];
   state: 'running' | 'completed' | 'failed' | 'paused' | 'not_due';
   counts: { searches: number; results: number; saved: number; duplicates: number; rejections: number; fetchFailures: number; inspected: number; inspectionFailures: number; pageFetches?: number; professorsSaved?: number; leadsSaved?: number };
@@ -97,10 +102,9 @@ export interface DiscoveryRun {
 // docs/phase-6-brave-422-diagnosis.md. An empty country list means every configured country with a verified official host,
 // and the owner can still pause or disable the schedule from /discovery.
 export const DEFAULT_DISCOVERY_SCHEDULE: DiscoverySchedule = {
-  enabled: true, paused: false, frequency: 'daily', dayOfWeek: 1, time: '09:00', timeZone: 'Africa/Lagos', countries: [],
+  mode: 'allowlist', enabled: true, paused: false, frequency: 'daily', dayOfWeek: 1, time: '09:00', timeZone: 'Africa/Lagos', countries: [],
 };
-// Operating envelope documented in docs/phase-8-discovery-envelope.md. A scheduled run searches each country in its batch
-// once, so a five-country batch spends at most five search requests and inspects up to twenty saved official profiles.
+// Hybrid legs share the same search allowance across the full country batch.
 export const DISCOVERY_LIMITS = { searchesPerRun: 5, resultsPerSearch: 10, inspectionsPerRun: 20 } as const;
 /** Hard ceiling on search requests per schedule-local calendar day, independent of the per-run limits. */
 export const MAX_DAILY_SEARCHES = 20;
@@ -133,7 +137,7 @@ export function validateDiscoverySchedule(value: DiscoverySchedule, configuredCo
       value.countries.some((country) => !configuredCountries.includes(country))) throw new Error('countries must be unique configured countries');
   // An enabled schedule may leave `countries` empty: scheduled runs then rotate through every configured country with a
   // verified official host, which is the default state of a fresh schedule.
-  return structuredClone(value);
+  return { ...structuredClone(value), mode: parseDiscoveryMode(value.mode) };
 }
 
 function localParts(instant: Date, timeZone: string) {
@@ -150,12 +154,15 @@ export function discoverySlot(schedule: DiscoverySchedule, now: Date): string | 
 }
 
 /**
- * Search requests already spent on the schedule's local calendar day, read from persisted runs. Bounded by the run history
- * the caller loaded, which is enough because each local-time slot can be claimed only once.
+ * Search requests already spent in the available run history. MongoDB also
+ * reserves each request atomically across overlapping manual and scheduled runs.
  */
 export function searchesUsedOnDay(schedule: DiscoverySchedule, runs: DiscoveryRun[], now: Date): number {
   const day = localParts(now, schedule.timeZone).date;
+  // Completed batch totals already include their individual country records.
+  const aggregated = new Set(runs.filter((run) => run.runKind === 'batch' && run.state === 'completed').map((run) => run.id));
   return runs.reduce((total, run) => {
+    if (run.runKind === 'country' && run.slotId && aggregated.has(run.slotId)) return total;
     const startedAt = Date.parse(run.startedAt);
     if (!Number.isFinite(startedAt) || localParts(new Date(startedAt), schedule.timeZone).date !== day) return total;
     return total + (Number.isInteger(run.counts?.searches) && run.counts.searches > 0 ? run.counts.searches : 0);
@@ -165,7 +172,11 @@ export function searchesUsedOnDay(schedule: DiscoverySchedule, runs: DiscoveryRu
 export interface AutomaticDiscoveryRepositories {
   candidates: { list(): Promise<ProfessorCandidate[]>; save(candidate: ProfessorCandidate): Promise<void> };
   profile: { get(id: string): Promise<ApplicantProfile | undefined> };
-  schedule: { get(): Promise<DiscoverySchedule | undefined>; save(value: DiscoverySchedule): Promise<void> };
+  schedule: {
+    get(): Promise<DiscoverySchedule | undefined>;
+    save(value: DiscoverySchedule): Promise<void>;
+    reserveSearch?(day: string, used: number, limit: number): Promise<boolean>;
+  };
   runs: { list(limit: number): Promise<DiscoveryRun[]>; claim(run: DiscoveryRun): Promise<boolean>; finish(run: DiscoveryRun): Promise<void>; recordDiagnostic?(runId: string, diagnostic: DiscoveryResultDiagnostic): Promise<void>; recordCountryOutcome?(runId: string, outcome: NonNullable<DiscoveryRun['countryOutcomes']>[number]): Promise<void>; recordProgress?(runId: string, counts: DiscoveryRun['counts']): Promise<void>; recoverInterrupted?(before: string, finishedAt: string): Promise<number> };
   checks: { has(candidateId: string, runId: string): Promise<boolean>; list(limit: number): Promise<DiscoveryEvidenceCheck[]>; save(value: DiscoveryEvidenceCheck): Promise<void> };
   confirmedProfessors?: { upsert(value: ConfirmedProfessor & { researchOutcome?: 'matched' | 'evidence_found_no_match' | 'no_research_evidence' | 'fetch_failed' | 'not_evaluated' }): Promise<string> };
@@ -180,7 +191,7 @@ export function selectNextDiscoveryBatch(
   verifiedCountries: string[],
   runs: DiscoveryRun[],
 ): string[] {
-  const attempted = new Set(runs.flatMap((run) => run.country ? [run.country] : []));
+  const attempted = new Set(runs.flatMap((run) => run.trigger !== 'manual' && run.country ? [run.country] : []));
   const ordered = [...new Set([...schedule.countries, ...configuredCountries])];
   return ordered
     .filter((country) => configuredCountries.includes(country) && verifiedCountries.includes(country) && !attempted.has(country))
@@ -203,13 +214,15 @@ async function advanceDiscoverySchedule(input: {
 }
 
 type AutomaticDiscoveryInput = {
+  mode?: DiscoveryMode;
+  onResultDiagnostic?: (diagnostic: Phase3ResultDiagnostic) => Promise<void>;
   repositories: AutomaticDiscoveryRepositories;
   configuredCountries: string[];
   verifiedCountries: string[];
   provider: SearchProvider;
   officialHostsByRegion: Record<string, string[]>;
   countryCodesByRegion: Record<string, string>;
-  fetchPage(url: string, allowedHosts: string[]): Promise<{ url: string; html: string }>;
+  fetchPage(url: string, allowedHosts: string[], openWeb?: boolean): Promise<{ url: string; html: string }>;
   now?: Date;
   workerId?: string;
   taskName?: string;
@@ -268,12 +281,14 @@ function safeAutomaticDiagnostic(value: DiscoveryResultDiagnostic): DiscoveryRes
   };
 }
 
-async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: string, slot: string, now: Date, runId: string, options: { slotId?: string; searchBudget?: number } = {}): Promise<DiscoveryRun | undefined> {
+async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: string, slot: string, now: Date, runId: string, options: { slotId?: string; searchBudget: number; inspectionBudget?: number; manual?: boolean; day: string; usedToday: number }): Promise<DiscoveryRun | undefined> {
   const slotId = options.slotId ?? runId;
+  const mode = parseDiscoveryMode(input.mode);
+  const savedIds = new Set<string>();
   // A run never exceeds the per-run limit, even when the remaining daily budget is larger.
   const searchBudget = Math.min(Math.max(1, options.searchBudget ?? DISCOVERY_LIMITS.searchesPerRun), DISCOVERY_LIMITS.searchesPerRun);
   const counts = emptyDiscoveryCounts();
-  const run: DiscoveryRun = { id: runId, slotId, workerId: input.workerId ?? `pid:${process.pid}`, ...(input.taskName ? { taskName: input.taskName } : {}), trigger: 'scheduled', runKind: 'country', scheduledFor: slot, startedAt: now.toISOString(), country, state: 'running', counts };
+  const run: DiscoveryRun = { id: runId, slotId, workerId: input.workerId ?? `pid:${process.pid}`, ...(input.taskName ? { taskName: input.taskName } : {}), mode, trigger: options.manual ? 'manual' : 'scheduled', runKind: 'country', scheduledFor: slot, startedAt: now.toISOString(), country, state: 'running', counts };
   if (!await input.repositories.runs.claim(run)) return undefined;
   const publish = (state: JobProgressState, stage: JobProgressStage, completed: number, total: number) => {
     try { input.onProgress?.(progressEvent(runId, state, stage, completed, total)); } catch { /* Progress listeners cannot change the persisted job outcome. */ }
@@ -306,15 +321,26 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
       provider: input.provider,
       repository: input.repositories.candidates,
       options: {
+        mode,
         officialHostsByRegion: input.officialHostsByRegion,
         countryCodesByRegion: input.countryCodesByRegion,
         oneSearchPerRegion: true,
-        oneQueryPerRegion: true,
+        oneQueryPerRegion: !options.manual,
         maxSearches: searchBudget,
-        resultsPerQuery: DISCOVERY_LIMITS.resultsPerSearch,
+        resultsPerQuery: options.manual ? 3 : DISCOVERY_LIMITS.resultsPerSearch,
         maxPagesPerQuery: 1,
-        onSearchTargeting: async (target) => { targetingMode = target.mode; searchesStarted += 1; counts.searches = searchesStarted; await persistProgress(); },
+        reserveSearch: async () => input.repositories.schedule.reserveSearch?.(
+          options.day, options.usedToday, MAX_DAILY_SEARCHES,
+        ) ?? true,
+        onSearchTargeting: async (target) => {
+          targetingMode = target.mode;
+          await input.onResultDiagnostic?.({ stage: 'brave_search', country, hostname: null, outcome: 'search_started', rejectionReasons: [], targetingMode });
+          searchesStarted += 1;
+          counts.searches = searchesStarted;
+          await persistProgress();
+        },
         onResultDiagnostic: async (diagnostic: Phase3ResultDiagnostic) => {
+          await input.onResultDiagnostic?.(diagnostic);
           if (diagnostic.outcome === 'search_failed') {
             providerFailureKind ??= diagnostic.rejectionReasons.includes('rate_limited') ? 'rate_limited' : 'http_status';
             return;
@@ -326,7 +352,7 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
         },
         saveOnlyProfessorProfiles: true,
         onOfficialPageFetch: async () => { officialPageFetches += 1; counts.pageFetches = officialPageFetches; await persistProgress(); },
-        shouldSaveCandidate: (candidate) => prepareSavedProfessorEvidence({ candidate, researchInterests, checkedAt: now.toISOString() }).recommendation === 'likely relevant',
+        shouldSaveCandidate: (candidate) => passesDiscoveryInterestGate({ candidate, researchInterests, checkedAt: now.toISOString() }),
         onCandidatePreview: async (preview) => {
           if (!seenResults.has(preview.resultNumber)) {
             seenResults.add(preview.resultNumber);
@@ -336,12 +362,14 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
             if (preview.reasonCode === 'official_page_fetch_failed') counts.fetchFailures += 1;
           }
           const researchEvidenceFound = preview.supportingResearch.length > 0;
-          const interestMatched = preview.reasonCode === 'passed_all_gates' ? true : preview.reasonCode === 'research_interest_mismatch' ? false : null;
+          const interestMatched = preview.evidenceStatus === 'unverified-host' ? null : preview.reasonCode === 'passed_all_gates' ? true : preview.reasonCode === 'research_interest_mismatch' ? false : null;
           const prior = resultDiagnostics.find((item) => item.resultNumber === preview.resultNumber);
           const stage: DiscoveryResultDiagnostic['stage'] = ['research_interest_mismatch', 'passed_all_gates'].includes(preview.reasonCode) ? 'interest_match' : ['official_page_fetch_failed', 'page_fetch_limit'].includes(preview.reasonCode) ? 'official_page_fetch' : ['duplicate_saved_lead', 'duplicate_official_profile'].includes(preview.reasonCode) ? 'duplicate_check' : preview.reasonCode === 'invalid_search_result' ? 'result_validation' : 'professor_evidence';
-          await persistDiagnostic({ ...(prior ?? { resultNumber: preview.resultNumber, stage, reason: preview.reasonCode }), identityConfirmed: preview.identityConfirmed, researchEvidenceFound, interestMatched, savedRecords: prior?.savedRecords ?? [] });
+          await persistDiagnostic({ ...(prior ?? { resultNumber: preview.resultNumber, stage, reason: preview.reasonCode }), identityConfirmed: preview.identityConfirmed && preview.evidenceStatus !== 'unverified-host', researchEvidenceFound, interestMatched, savedRecords: prior?.savedRecords ?? [] });
           await persistProgress();
-          if (!preview.identityConfirmed || !preview.officialProfileSource || !input.repositories.confirmedProfessors) return;
+          if (options.manual || preview.evidenceStatus === 'unverified-host' || !preview.identityConfirmed || !preview.officialProfileSource || !input.repositories.confirmedProfessors) return;
+          // A trusted academic suffix cannot establish a specific institution or country.
+          if (preview.evidenceStatus === 'trusted-host' && !input.officialHostsByRegion[country]?.includes(new URL(preview.officialProfileSource).hostname)) return;
           const officialResearch = preview.supportingResearch.filter((item) => {
             try { const url = new URL(item.sourceUrl); return url.protocol === 'https:' && (input.officialHostsByRegion[country] ?? []).includes(url.hostname.toLowerCase()); } catch { return false; }
           }).slice(0, 5);
@@ -349,17 +377,19 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
           const fetchFailed = preview.reasonCode === 'official_page_fetch_failed';
           const insertState = await input.repositories.confirmedProfessors.upsert({ stableId, name: preview.name.slice(0, 160), institution: institutionForOfficialSource(country, preview.officialProfileSource) ?? country, country, officialProfileUrl: preview.officialProfileSource, researchEvidence: officialResearch, researchStatus: interestMatched ? 'matched' : researchEvidenceFound ? 'evidence_found_but_not_matched' : fetchFailed ? 'not_evaluated' : 'no_research_evidence', researchStatusExplanation: interestMatched ? 'Official research evidence matched at least one saved interest.' : researchEvidenceFound ? 'Official research evidence was found; no saved interest matched.' : fetchFailed ? 'Identity was confirmed, but the official evidence request failed.' : 'Identity was confirmed on an official profile; no research evidence was found.', researchOutcome: interestMatched ? 'matched' : researchEvidenceFound ? 'evidence_found_no_match' : fetchFailed ? 'fetch_failed' : 'no_research_evidence', duplicate: false, sourceReports: [`automatic-discovery:${slotId}`], localOwnerDecision: 'pending', approved: false, queued: false, sent: false });
           if (insertState === 'inserted') counts.professorsSaved = (counts.professorsSaved ?? 0) + 1;
-          const current = resultDiagnostics.find((item) => item.resultNumber === preview.resultNumber)!;
+          const current = resultDiagnostics.find((item) => item.resultNumber === preview.resultNumber);
+          if (!current) return;
           await persistDiagnostic({ ...current, savedRecords: [...(current.savedRecords ?? []).filter((item) => item.kind !== 'confirmed_professor'), { kind: 'confirmed_professor', id: stableId }] });
         },
         onCandidateSaved: async (candidateId, resultNumber) => {
+          savedIds.add(candidateId);
           const current = resultDiagnostics.find((item) => item.resultNumber === resultNumber);
           if (current) await persistDiagnostic({ ...current, savedRecords: [...(current.savedRecords ?? []).filter((item) => item.kind !== 'qualified_lead'), { kind: 'qualified_lead', id: candidateId }] });
           counts.saved += 1;
           counts.leadsSaved = counts.saved;
           await persistProgress();
         },
-        fetchPage: (url) => input.fetchPage(url, input.officialHostsByRegion[country] ?? []),
+        fetchPage: (url, openWeb) => input.fetchPage(url, input.officialHostsByRegion[country] ?? [], openWeb),
       },
     });
     Object.assign(counts, {
@@ -374,17 +404,26 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
       fetchFailures: result.officialPageFetchFailures,
     });
     publish('running', 'saving_candidates', 1, 1);
-    const [candidates, previousChecks] = await Promise.all([input.repositories.candidates.list(), input.repositories.checks.list(1000)]);
-    const latestChecks = new Map<string, string>();
-    for (const check of previousChecks.sort((a, b) => b.checkedAt.localeCompare(a.checkedAt))) {
-      if (!latestChecks.has(check.candidateId)) latestChecks.set(check.candidateId, check.checkedAt);
+    if (options.manual) {
+      const candidates = (await input.repositories.candidates.list()).filter((candidate) =>
+        savedIds.has(candidate.id) && candidate.evidenceStatus !== 'unverified-host');
+      const checks = await persistPreparedProfessorEvidence({
+        candidates, researchInterests, checkedAt: now.toISOString(), runId, repository: input.repositories.checks,
+      });
+      counts.inspected = checks.length;
+    } else {
+      const [candidates, previousChecks] = await Promise.all([input.repositories.candidates.list(), input.repositories.checks.list(1000)]);
+      const latestChecks = new Map<string, string>();
+      for (const check of previousChecks.sort((a, b) => b.checkedAt.localeCompare(a.checkedAt))) {
+        if (!latestChecks.has(check.candidateId)) latestChecks.set(check.candidateId, check.checkedAt);
+      }
+      candidates.sort((a, b) => (latestChecks.get(a.id) ?? '').localeCompare(latestChecks.get(b.id) ?? ''));
+      publish('running', 'persisting_checks', 0, DISCOVERY_LIMITS.inspectionsPerRun);
+      await inspectUnreviewed({ ...input, candidates, runId, now, counts, savedIds, inspectionBudget: options.inspectionBudget ?? DISCOVERY_LIMITS.inspectionsPerRun,
+        researchInterests,
+        onInspected: (completed) => publish('running', 'persisting_checks', completed, DISCOVERY_LIMITS.inspectionsPerRun),
+      });
     }
-    candidates.sort((a, b) => (latestChecks.get(a.id) ?? '').localeCompare(latestChecks.get(b.id) ?? ''));
-    publish('running', 'persisting_checks', 0, DISCOVERY_LIMITS.inspectionsPerRun);
-    await inspectUnreviewed({ ...input, candidates, runId, now, counts,
-      researchInterests,
-      onInspected: (completed) => publish('running', 'persisting_checks', completed, DISCOVERY_LIMITS.inspectionsPerRun),
-    });
     const completed = { ...run, ...(targetingMode ? { targetingMode } : {}), state: 'completed' as const,
       completedAt: new Date().toISOString(), counts, resultDiagnostics };
     await input.repositories.runs.finish(completed);
@@ -421,7 +460,7 @@ export async function inspectSavedUnreviewedLeads(input: {
   }
   candidates.sort((a, b) => (latestChecks.get(a.id) ?? '').localeCompare(latestChecks.get(b.id) ?? ''));
   const pendingBefore = candidates.filter((candidate) =>
-    ['researching', 'needs-evidence', 'ready-for-review'].includes(candidate.status) &&
+    !candidate.evidenceStatus && ['researching', 'needs-evidence', 'ready-for-review'].includes(candidate.status) &&
     !candidate.discoveryReview && !candidate.approvedForSending,
   ).length;
   const runId = `manual-inspection:${now.toISOString()}:${randomUUID()}`;
@@ -448,10 +487,23 @@ export async function inspectSavedUnreviewedLeads(input: {
   };
 }
 
+export async function runManualDiscovery(input: AutomaticDiscoveryInput, country: string) {
+  if (!input.configuredCountries.includes(country) || !input.verifiedCountries.includes(country)) throw new Error('Invalid discovery country');
+  const now = input.now ?? new Date();
+  const schedule = await input.repositories.schedule.get() ?? DEFAULT_DISCOVERY_SCHEDULE;
+  const usedToday = searchesUsedOnDay(schedule, await input.repositories.runs.list(100), now);
+  if (usedToday >= MAX_DAILY_SEARCHES) return { state: 'budget_exhausted' as const, counts: emptyDiscoveryCounts() };
+  const searchBudget = Math.min(input.mode === 'hybrid' ? 2 : 1, MAX_DAILY_SEARCHES - usedToday);
+  const run = await runDiscoveryCountry(input, country, now.toISOString(), now, `manual:${randomUUID()}`, { manual: true, searchBudget, day: localParts(now, schedule.timeZone).date, usedToday });
+  return run ?? { state: 'duplicate' as const, counts: emptyDiscoveryCounts() };
+}
+
 export async function runAutomaticDiscovery(input: AutomaticDiscoveryInput) {
   const now = input.now ?? new Date();
   const schedule = await input.repositories.schedule.get();
   const current = validateDiscoverySchedule(schedule ?? DEFAULT_DISCOVERY_SCHEDULE, input.configuredCountries);
+  const mode = parseDiscoveryMode(input.mode ?? current.mode);
+  input = { ...input, mode };
   const counts = emptyDiscoveryCounts();
   if (!current.enabled || current.paused) return { state: 'paused' as const, counts };
   const slot = discoverySlot(current, now);
@@ -467,9 +519,9 @@ export async function runAutomaticDiscovery(input: AutomaticDiscoveryInput) {
     }
     const usedToday = searchesUsedOnDay(current, recoveredRuns, now);
     if (usedToday >= MAX_DAILY_SEARCHES) return { state: 'budget_exhausted' as const, counts, searchesUsedToday: usedToday };
-    let remainingSearches = MAX_DAILY_SEARCHES - usedToday;
+    let remainingSearches = Math.min(DISCOVERY_LIMITS.searchesPerRun, MAX_DAILY_SEARCHES - usedToday);
     const runId = `discovery:${slot}`;
-    const batch: DiscoveryRun = { id: runId, slotId: slot, workerId: input.workerId ?? `pid:${process.pid}`, ...(input.taskName ? { taskName: input.taskName } : {}), trigger: 'scheduled', runKind: 'batch', scheduledFor: slot, startedAt: now.toISOString(), countries,
+    const batch: DiscoveryRun = { id: runId, slotId: slot, workerId: input.workerId ?? `pid:${process.pid}`, ...(input.taskName ? { taskName: input.taskName } : {}), mode, trigger: 'scheduled', runKind: 'batch', scheduledFor: slot, startedAt: now.toISOString(), countries,
       state: 'running', counts };
     // The slot-level claim makes a whole daily batch idempotent across worker restarts.
     if (!await input.repositories.runs.claim(batch)) return { state: 'duplicate' as const, counts, countries: [] };
@@ -477,7 +529,7 @@ export async function runAutomaticDiscovery(input: AutomaticDiscoveryInput) {
     for (const country of countries) {
       if (remainingSearches <= 0) break;
       const countryRunId = `${runId}:country:${country}`;
-      const countryRun = await runDiscoveryCountry(input, country, slot, now, countryRunId, { slotId: runId, searchBudget: remainingSearches });
+      const countryRun = await runDiscoveryCountry(input, country, slot, now, countryRunId, { slotId: runId, searchBudget: remainingSearches, inspectionBudget: DISCOVERY_LIMITS.inspectionsPerRun - counts.inspected, day: localParts(now, current.timeZone).date, usedToday });
       remainingSearches -= countryRun?.counts.searches ?? 0;
       const outcome = { country, runId: countryRunId, state: countryRun?.state === 'completed' ? 'completed' as const : 'failed' as const,
         ...(countryRun?.failureCode ? { failureCode: countryRun.failureCode } : !countryRun ? { failureCode: 'duplicate_country_claim' } : {}),
@@ -504,10 +556,10 @@ export async function runAutomaticDiscovery(input: AutomaticDiscoveryInput) {
   const scheduledCountries = current.countries.length ? current.countries : input.configuredCountries;
   const countries = scheduledCountries.filter((country) => input.configuredCountries.includes(country) && input.verifiedCountries.includes(country));
   if (countries.length === 0) return { state: 'failed' as const, counts, failureCode: 'no_verified_country' };
-  const priorCountry = previousRuns.find((run) => run.state === 'completed')?.country;
+  const priorCountry = previousRuns.find((run) => run.trigger !== 'manual' && run.state === 'completed')?.country;
   const previousIndex = countries.indexOf(priorCountry ?? '');
   const country = countries[previousIndex < 0 ? 0 : (previousIndex + 1) % countries.length]!;
-  const singleRun = await runDiscoveryCountry(input, country, slot, now, `discovery:${slot}`, { searchBudget: MAX_DAILY_SEARCHES - usedToday });
+  const singleRun = await runDiscoveryCountry(input, country, slot, now, `discovery:${slot}`, { searchBudget: MAX_DAILY_SEARCHES - usedToday, day: localParts(now, current.timeZone).date, usedToday });
   return singleRun ?? { state: 'duplicate' as const, counts };
 }
 
@@ -521,15 +573,29 @@ async function inspectUnreviewed(input: {
   verifiedCountries: string[];
   officialHostsByRegion: Record<string, readonly string[]>;
   fetchPage(url: string, hosts: string[]): Promise<{ url: string; html: string }>;
+  savedIds?: Set<string>;
+  inspectionBudget?: number;
   onInspected?: (completed: number) => void;
 }) {
   for (const candidate of input.candidates) {
-    if (input.counts.inspected >= DISCOVERY_LIMITS.inspectionsPerRun) break;
-    if (!['researching', 'needs-evidence', 'ready-for-review'].includes(candidate.status) || candidate.discoveryReview || candidate.approvedForSending) continue;
+    if (input.counts.inspected >= (input.inspectionBudget ?? DISCOVERY_LIMITS.inspectionsPerRun)) break;
+    if (candidate.evidenceStatus === 'unverified-host' || !['researching', 'needs-evidence', 'ready-for-review'].includes(candidate.status) || candidate.discoveryReview || candidate.approvedForSending) continue;
     const region = candidate.searchRegion || candidate.country;
     if (!input.verifiedCountries.includes(region) || await input.repositories.checks.has(candidate.id, input.runId)) continue;
     const sourceUrl = candidate.officialProfileUrl ?? candidate.discoveryEvidence?.find((item) => item.kind === 'professor-profile' || item.kind === 'official-page')?.sourceUrl;
     if (!sourceUrl) continue;
+    // Never re-fetch open results through the allowlist-only inspection adapter.
+    // Their discovery request already produced a guarded, dated evidence snapshot.
+    if (candidate.evidenceStatus === 'trusted-host') {
+      if (!input.savedIds?.has(candidate.id)) continue;
+      const checks = await persistPreparedProfessorEvidence({
+        candidates: [candidate], researchInterests: input.researchInterests, checkedAt: input.now.toISOString(),
+        runId: input.runId, repository: input.repositories.checks,
+      });
+      input.counts.inspected += checks.length;
+      input.onInspected?.(input.counts.inspected);
+      continue;
+    }
     const hosts = input.officialHostsByRegion[region] ?? [];
     let parsedUrl: URL;
     try { parsedUrl = new URL(sourceUrl); } catch { input.counts.inspectionFailures += 1; continue; }

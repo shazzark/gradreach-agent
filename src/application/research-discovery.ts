@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { OFFICIAL_HOSTS_BY_REGION } from '../config/official-host-allowlist.ts';
+import { isSafeOpenWebUrl, safeOpenWebFetch } from './open-web-safety.ts';
+import { parseDiscoveryMode, type DiscoveryMode } from '../domain/discovery-scheduling.ts';
 import type { ApplicantProfile } from '../domain/applicant-profile.ts';
 import type { DiscoveryEvidence, ProfessorCandidate } from '../domain/outreach-queue.ts';
 import { diagnosticResultHostname, isVerifiedBraveCountryCode, type RejectedSearchResultChecks, type SearchPage, type SearchProvider, type SearchResult } from '../infrastructure/brave-search-provider.ts';
@@ -37,7 +40,27 @@ export type CandidatePreviewReason =
 
 export type DiscoveryQueryType = 'general' | 'faculty_directory' | 'professor_profile' | 'research_group' | 'research_topic';
 
+export type { DiscoveryMode } from '../domain/discovery-scheduling.ts';
+
+const reviewedHosts = new Set<string>(Object.values(OFFICIAL_HOSTS_BY_REGION).flat());
+
+export function trustedEvidenceHost(value: string): boolean {
+  if (!isSafeOpenWebUrl(value)) return false;
+  const host = new URL(value).hostname;
+  return reviewedHosts.has(host) || /\.(?:edu|ac\.[a-z]{2})$/i.test(host);
+}
+
+// Open pages supply data to deterministic extractors only. No page text selects
+// tools, changes approval state or defines a prompt. Discard obvious directives
+// before selecting quotations, including ones containing research keywords.
+function openWebEvidenceHtml(html: string): string {
+  return html.replace(/<!--[^]*?-->|<(script|style|noscript|template)\b[^>]*>[^]*?<\/\1\s*>/gi, ' ')
+    .replace(/[^<>]+/g, (text) =>
+      /\b(?:ignore|disregard|override)\b.{0,80}\b(?:instructions?|rules?|prompt|directions?)\b|\b(?:system|assistant|developer)\s*:/is.test(text) ? ' ' : text);
+}
+
 export interface CandidatePreviewOutcome {
+  evidenceStatus?: ProfessorCandidate['evidenceStatus'];
   resultNumber: number;
   name: string;
   identityVerified: boolean;
@@ -49,6 +72,7 @@ export interface CandidatePreviewOutcome {
 }
 
 export interface DiscoveryOptions {
+  mode?: DiscoveryMode;
   /** Explicitly reviewed official institutional hostnames, keyed by configured profile country. */
   officialHostsByRegion: Record<string, string[]>;
   countryCodesByRegion?: Record<string, string>;
@@ -61,7 +85,7 @@ export interface DiscoveryOptions {
   oneSearchPerRegion?: boolean;
   /** Combines saved interests into one query per country, preserving country order. */
   oneQueryPerRegion?: boolean;
-  /** Persist only candidates with a named professor and substantive allowlisted official research evidence. */
+  /** Require a named professor and substantive quoted research before saving. */
   saveOnlyProfessorProfiles?: boolean;
   /** Applies an additional deterministic evidence gate before any candidate write. */
   shouldSaveCandidate?: (candidate: ProfessorCandidate) => boolean;
@@ -79,8 +103,9 @@ export interface DiscoveryOptions {
   collectContactEmail?: boolean;
   targetPoolSize?: number;
   now?: () => Date;
-  fetchPage?: (url: string) => Promise<{ url: string; html: string }>;
+  fetchPage?: (url: string, openWeb?: boolean) => Promise<{ url: string; html: string }>;
   onRejectedResult?: (checks: RejectedSearchResultChecks, resultNumber?: number) => void | Promise<void>;
+  reserveSearch?: () => Promise<boolean>;
   onSearchTargeting?: (target: { country: string; mode: 'api_country' | 'query_and_host' }) => void | Promise<void>;
   onProfessorEvidenceFailure?: (reason: 'no_named_professor_identity' | 'no_official_research_evidence') => void;
   onProfessorIdentity?: (identity: { name: string; officialProfileUrl: string }) => void;
@@ -168,9 +193,9 @@ function queryFor(region: string, interest: string, hosts: string[], queryType: 
     research_group: '("research group" OR laboratory OR labs)',
     research_topic: '("research interests" OR "research topics" OR publications)',
   };
-  const coreTerms = [siteFilter, focusedTerms[queryType], 'research'];
+  const coreTerms = [...(hosts.length ? [siteFilter] : []), focusedTerms[queryType], 'research'];
   const closingTerms = ['MSc', region];
-  const interestTerms = interest.trim().split(/\s+/).filter(Boolean);
+  const interestTerms = (hosts.length ? interest : interest.replace(/\bsite:\S*/gi, '')).trim().split(/\s+/).filter(Boolean);
   const selectedInterestTerms: string[] = [];
   const compose = (terms: string[]) => [...coreTerms, ...terms, ...closingTerms].join(' ');
 
@@ -468,9 +493,11 @@ export async function fetchOfficialPage(
   allowedHosts: string[],
   fetchImpl: typeof fetch = fetch,
   onRedirect?: (statusCode: number, destinationHost: string, destinationPath: string) => void | Promise<void>,
+  openWeb = false,
 ): Promise<{ url: string; html: string }> {
-  const hosts = [...new Set(allowedHosts.map(normalizeHost))];
-  if (!isAllowedOfficialUrl(url, hosts)) throw new SanitizedIntegrationError('disallowed_host');
+  const hosts = openWeb ? [] : [...new Set(allowedHosts.map(normalizeHost))];
+  const allowed = (value: string) => openWeb ? isSafeOpenWebUrl(value) : isAllowedOfficialUrl(value, hosts);
+  if (!allowed(url)) throw new SanitizedIntegrationError('disallowed_host');
   const initialUrl = new URL(url);
   initialUrl.hash = '';
   let currentUrl = initialUrl.toString();
@@ -483,7 +510,8 @@ export async function fetchOfficialPage(
     visited.add(currentUrl);
     try {
       // No cookies or authorization are used; every hop is checked before this header-only request.
-      response = await fetchImpl(currentUrl, { redirect: 'manual', headers: { Accept: 'text/html' }, signal: AbortSignal.timeout(15_000) });
+      const init: RequestInit = { redirect: 'manual', headers: { Accept: 'text/html' }, signal: AbortSignal.timeout(15_000) };
+      response = openWeb ? await safeOpenWebFetch(currentUrl, init, fetchImpl) : await fetchImpl(currentUrl, init);
     } catch (error) {
       throw sanitizedIntegrationError(error, currentUrl);
     }
@@ -495,11 +523,12 @@ export async function fetchOfficialPage(
       bodyEmpty: null,
     };
     if (response.status < 300 || response.status >= 400) break;
+    if (openWeb) await response.body?.cancel();
     const location = response.headers.get('location');
     let destination: URL | undefined;
     try { if (location) destination = new URL(location, currentUrl); } catch { /* Keep only the redirect response diagnostics. */ }
     if (destination) destination.hash = '';
-    const destinationAllowed = destination !== undefined && isAllowedOfficialUrl(destination.toString(), hosts);
+    const destinationAllowed = destination !== undefined && allowed(destination.toString());
     const destinationDetails = destination && !destination.username && !destination.password
       ? { redirectDestinationHost: destination.hostname.toLowerCase(), redirectDestinationPath: destination.pathname }
       : {};
@@ -517,13 +546,27 @@ export async function fetchOfficialPage(
   }
   if (!response.ok) throw failureForHttpStatus(response.status, currentUrl, responseDetails);
   const finalUrl = response.url || currentUrl;
-  if (!isAllowedOfficialUrl(finalUrl, hosts)) throw new SanitizedIntegrationError('disallowed_host', { ...responseDetails, resourceUrl: url });
+  if (!allowed(finalUrl)) throw new SanitizedIntegrationError('disallowed_host', { ...responseDetails, resourceUrl: url });
   if (contentType && !contentType.toLowerCase().includes('text/html')) {
     throw new SanitizedIntegrationError('invalid_content', { ...responseDetails, resourceUrl: url });
   }
   let html: string;
   try {
-    html = await response.text();
+    if (openWeb && response.body) {
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      html = '';
+      try {
+        while (html.length < 2_000_000) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          html += chunk.value;
+        }
+      } finally {
+        await reader.cancel();
+      }
+    } else {
+      html = await response.text();
+    }
   } catch (error) {
     throw sanitizedIntegrationError(error, url, responseDetails);
   }
@@ -540,7 +583,7 @@ export async function fetchOfficialPage(
 }
 
 /** Follows bounded official faculty/profile/research links and stores extracted evidence unverified. */
-export async function enrichOfficialCandidate(candidate: ProfessorCandidate, hosts: string[], options: Pick<DiscoveryOptions, 'fetchPage' | 'now' | 'maxResearchPagesPerProfile' | 'followSupplementaryLinks' | 'collectContactEmail' | 'onOfficialPageFailure' | 'onOfficialPageFetch' | 'onRedirect' | 'onProfessorEvidenceFailure' | 'onProfessorIdentity' | 'onProfessorTraversalDiagnostic'> & { pageFetchBudget?: { remaining: number } }): Promise<ProfessorCandidate> {
+export async function enrichOfficialCandidate(candidate: ProfessorCandidate, hosts: string[], options: Pick<DiscoveryOptions, 'fetchPage' | 'now' | 'maxResearchPagesPerProfile' | 'followSupplementaryLinks' | 'collectContactEmail' | 'onOfficialPageFailure' | 'onOfficialPageFetch' | 'onRedirect' | 'onProfessorEvidenceFailure' | 'onProfessorIdentity' | 'onProfessorTraversalDiagnostic'> & { openWeb?: boolean; pageFetchBudget?: { remaining: number } }): Promise<ProfessorCandidate> {
   const traversal: ProfessorTraversalDiagnostics = {
     directoryPageFetched: false,
     sameHostProfileLinksFound: 0,
@@ -555,13 +598,15 @@ export async function enrichOfficialCandidate(candidate: ProfessorCandidate, hos
     relevantOfficialResearchEvidenceEstablished: false,
   };
   const reportTraversal = () => options.onProfessorTraversalDiagnostic?.({ ...traversal });
+  const openWeb = options.openWeb === true;
+  const linkHosts = (url: string) => openWeb ? [new URL(url).hostname] : hosts;
   const fetchPage = options.fetchPage ?? ((url: string) => fetchOfficialPage(url, hosts, fetch, async (statusCode, destinationHost, destinationPath) => {
     await options.onRedirect?.({
       stage: 'official_page_fetch', country: candidate.searchRegion ?? candidate.country,
       hostname: new URL(url).hostname.toLowerCase(), outcome: 'redirect_followed', rejectionReasons: [],
       statusCode, redirectDestinationHost: destinationHost, redirectDestinationPath: destinationPath,
     });
-  }));
+  }, openWeb));
   const loadPage = async (url: string) => {
     let page: { url: string; html: string };
     if (options.pageFetchBudget) {
@@ -570,16 +615,21 @@ export async function enrichOfficialCandidate(candidate: ProfessorCandidate, hos
     }
     try {
       await options.onOfficialPageFetch?.();
-      page = await fetchPage(url);
+      if (openWeb && !isSafeOpenWebUrl(url)) throw new SanitizedIntegrationError('disallowed_host');
+      page = await fetchPage(url, openWeb);
     } catch (error) {
       options.onOfficialPageFailure?.(safeFailureRecord(error, url));
       reportTraversal();
       throw sanitizedIntegrationError(error, url);
     }
-    if (!isAllowedOfficialUrl(page.url, hosts)) {
+    if (!(openWeb ? isSafeOpenWebUrl(page.url) : isAllowedOfficialUrl(page.url, hosts))) {
       const error = new SanitizedIntegrationError('disallowed_host', { resourceUrl: url });
       options.onOfficialPageFailure?.(error.failure);
       throw error;
+    }
+    if (openWeb) {
+      if (!trustedEvidenceHost(url) || !trustedEvidenceHost(page.url)) candidate.evidenceStatus = 'unverified-host';
+      return { url: page.url, html: openWebEvidenceHtml(page.html) };
     }
     return page;
   };
@@ -601,7 +651,7 @@ export async function enrichOfficialCandidate(candidate: ProfessorCandidate, hos
 
   // A directory is only a source of links. Confirm each name on its linked official profile.
   if (!profileIdentity) {
-    const directoryLinks = linksFromHtml(page.html, page.url, hosts);
+    const directoryLinks = linksFromHtml(page.html, page.url, linkHosts(page.url));
     const directoryHost = new URL(page.url).hostname.toLowerCase();
     const sameHostLinks = uniqueOfficialLinks(directoryLinks.filter((link) => new URL(link.url).hostname.toLowerCase() === directoryHost))
       .slice(0, MAX_PROFILE_LINKS_TO_RANK);
@@ -640,7 +690,7 @@ export async function enrichOfficialCandidate(candidate: ProfessorCandidate, hos
 
   // Research evidence may live on a linked university research page, but must quote that page directly.
   if (profileIdentity && !researchQuote) {
-    const researchLinkAudit = officialResearchLinkDiagnostics(page.html, page.url, hosts, options.maxResearchPagesPerProfile ?? MAX_LINKED_RESEARCH_PAGES_PER_PROFILE);
+    const researchLinkAudit = officialResearchLinkDiagnostics(page.html, page.url, linkHosts(page.url), options.maxResearchPagesPerProfile ?? MAX_LINKED_RESEARCH_PAGES_PER_PROFILE);
     const officialLinks = researchLinkAudit.considered;
     const researchLinks = researchLinkAudit.ranked;
     const researchUrls = new Set(researchLinks.map((link) => link.url));
@@ -704,7 +754,7 @@ export async function enrichOfficialCandidate(candidate: ProfessorCandidate, hos
   }
   if (options.followSupplementaryLinks !== false) {
     const chosen = new Map<'program' | 'contact', string>();
-    for (const link of linksFromHtml(page.html, page.url, hosts)) {
+    for (const link of linksFromHtml(page.html, page.url, linkHosts(page.url))) {
       const kind = linkKind(link);
       if ((kind === 'program' || kind === 'contact') && !chosen.has(kind)) chosen.set(kind, link.url);
     }
@@ -730,6 +780,11 @@ export async function enrichOfficialCandidate(candidate: ProfessorCandidate, hos
     }
   }
   candidate.sourceCheckedAt = profileRetrievedAt;
+  if (openWeb) {
+    for (const item of evidence) {
+      if (item.query) item.query = 'Open-web evidence pending human review';
+    }
+  }
   candidate.discoveryEvidence = evidence;
   return candidate;
 }
@@ -796,8 +851,9 @@ export async function discoverProfessorCandidates(input: {
   let poolSize = knownIds.size;
   const regions = [...new Set(input.profile.applicant.target.countries.map((country) => country.trim()).filter(Boolean))];
   if (regions.length === 0) throw new Error('At least one configured target country is required for discovery');
-  const skippedCountries = regions.filter((region) => !input.options.officialHostsByRegion[region]?.length);
-  const eligibleRegions = regions.filter((region) => input.options.officialHostsByRegion[region]?.length);
+  const mode = parseDiscoveryMode(input.options.mode);
+  const skippedCountries = regions.filter((region) => mode === 'allowlist' && !input.options.officialHostsByRegion[region]?.length);
+  const eligibleRegions = regions.filter((region) => !skippedCountries.includes(region));
   if (poolSize >= targetPoolSize) {
     return { searches: 0, results: 0, saved: 0, rejected: 0, duplicates: 0, validationRejections: 0, officialPageFetchFailures: 0, rejectedByCheck: { exactHost: 0, title: 0, excerpt: 0 }, poolSize, targetReached: true, skippedCountries };
   }
@@ -820,20 +876,25 @@ export async function discoverProfessorCandidates(input: {
   if (!Number.isInteger(maxPageFetches) || maxPageFetches < 1) throw new Error('maxPageFetchesPerRun must be a positive integer');
   const pageFetchBudget = { remaining: maxPageFetches };
   const rejectedByCheck = { exactHost: 0, title: 0, excerpt: 0 };
-  const seenUrls = new Set<string>(knownUrls);
+  const urlHash = (url: string) => createHash('sha256').update(url).digest('hex');
+  const seenUrls = new Set([...knownUrls].map(urlHash));
   const maxSearches = input.options.maxSearches ?? Number.POSITIVE_INFINITY;
   if (!(maxSearches === Number.POSITIVE_INFINITY || Number.isInteger(maxSearches) && maxSearches > 0)) throw new Error('maxSearches must be a positive integer');
   const maxPagesPerQuery = input.options.maxPagesPerQuery ?? 1;
   if (!Number.isInteger(maxPagesPerQuery) || maxPagesPerQuery < 1 || maxPagesPerQuery > 10) throw new Error('maxPagesPerQuery must be from one through ten');
   const queryTypes = input.options.searchQueryTypes ?? ['general'];
   discovery: for (const region of eligibleRegions) {
-    const configuredHosts = input.options.officialHostsByRegion[region];
-    if (!configuredHosts?.length) continue;
+    const configuredHosts = mode === 'open-web' ? [] : input.options.officialHostsByRegion[region] ?? [];
     const hosts = [...new Set(configuredHosts.map(normalizeHost))];
-    const hostGroups = input.options.oneSearchPerRegion ? [hosts] : hosts.map((host) => [host]);
+    // An empty group represents a single unrestricted request. Both legs share
+    // the counters, fetch budget and canonical URL hashes below.
+    const hostGroups = mode === 'allowlist'
+      ? (input.options.oneSearchPerRegion ? [hosts] : hosts.map((host) => [host]))
+      : mode === 'hybrid' && hosts.length ? [hosts, []] : [[]];
     for (const matchingHosts of hostGroups) {
-      for (const interest of queryInterests) {
-        for (const queryType of queryTypes) {
+      const openWeb = matchingHosts.length === 0;
+      for (const interest of mode === 'allowlist' ? queryInterests : [interests.join(' OR ')]) {
+        for (const queryType of mode === 'allowlist' ? queryTypes : queryTypes.slice(0, 1)) {
         const query = queryFor(region, interest, matchingHosts, queryType);
         const recordRejection = async (checks: RejectedSearchResultChecks, resultNumber?: number) => {
           rejected += 1;
@@ -862,8 +923,8 @@ export async function discoverProfessorCandidates(input: {
         let offset = 0;
         let moreResultsAvailable = true;
         let pagesFetched = 0;
-        while (moreResultsAvailable && pagesFetched < maxPagesPerQuery) {
-        if (searches >= maxSearches) {
+        while (moreResultsAvailable && pagesFetched < (mode === 'allowlist' ? maxPagesPerQuery : 1)) {
+        if (searches >= maxSearches || (input.options.reserveSearch && !await input.options.reserveSearch())) {
           input.options.onCoverageStop?.('search_request_budget_exhausted');
           break discovery;
         }
@@ -908,7 +969,8 @@ export async function discoverProfessorCandidates(input: {
         moreResultsAvailable = page.moreResultsAvailable;
         const retrievedAt = (input.options.now?.() ?? new Date()).toISOString();
         for (const [resultIndex, result] of results.entries()) {
-          const resultNumber = result.resultNumber ?? resultIndex + 1;
+          const position = result.resultNumber ?? resultIndex + 1;
+          const resultNumber = mode === 'allowlist' ? position : resultCount - results.length + position;
           const emitPreview = async (
             reasonCode: CandidatePreviewReason,
             candidate?: ProfessorCandidate,
@@ -926,9 +988,10 @@ export async function discoverProfessorCandidates(input: {
             }
             await input.options.onCandidatePreview?.({
               resultNumber,
+              ...(candidate?.evidenceStatus ? { evidenceStatus: candidate.evidenceStatus } : {}),
               name: identity?.name ?? candidate?.professorName ?? candidate?.name ?? result.title,
-              identityVerified: Boolean(identity || candidate?.professorName),
-              identityConfirmed: Boolean(identity),
+              identityVerified: candidate?.evidenceStatus !== 'unverified-host' && Boolean(identity || candidate?.professorName),
+              identityConfirmed: candidate?.evidenceStatus !== 'unverified-host' && Boolean(identity),
               outcome: reasonCode === 'passed_all_gates' ? 'passed' : 'stopped',
               reasonCode,
               ...(profileUrl ? { officialProfileSource: profileUrl } : {}),
@@ -938,7 +1001,7 @@ export async function discoverProfessorCandidates(input: {
             });
           };
           const failedChecks = {
-            exactHost: !isAllowedOfficialUrl(result.url, matchingHosts),
+            exactHost: openWeb ? !isSafeOpenWebUrl(result.url) : !isAllowedOfficialUrl(result.url, matchingHosts),
             title: !result.title.trim(),
             excerpt: !result.excerpt.trim(),
             hostname: diagnosticResultHostname(result.url),
@@ -949,14 +1012,16 @@ export async function discoverProfessorCandidates(input: {
             continue;
           }
           const canonicalUrl = canonicalizeSourceUrl(result.url);
-          if (seenUrls.has(canonicalUrl)) {
+          const hash = urlHash(canonicalUrl);
+          if (seenUrls.has(hash)) {
             duplicates += 1;
             await input.options.onResultDiagnostic?.({ resultNumber, stage: 'duplicate_check', country: region, hostname: failedChecks.hostname, outcome: 'duplicate', rejectionReasons: [] });
             await emitPreview('duplicate_saved_lead');
             continue;
           }
-          seenUrls.add(canonicalUrl);
+          seenUrls.add(hash);
           const candidate = candidateFor(result, canonicalUrl, region, query, retrievedAt);
+          if (openWeb) candidate.evidenceStatus = trustedEvidenceHost(canonicalUrl) ? 'trusted-host' : 'unverified-host';
           if (knownIds.has(candidate.id)) {
             duplicates += 1;
             await input.options.onResultDiagnostic?.({ resultNumber, stage: 'duplicate_check', country: region, hostname: failedChecks.hostname, outcome: 'duplicate', rejectionReasons: [] });
@@ -969,6 +1034,7 @@ export async function discoverProfessorCandidates(input: {
           try {
             await enrichOfficialCandidate(candidate, matchingHosts, {
               ...input.options,
+              openWeb,
               pageFetchBudget,
               onProfessorEvidenceFailure: (reason) => { professorEvidenceFailure = reason; },
               onProfessorIdentity: (identity) => { verifiedIdentity = identity; },

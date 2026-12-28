@@ -38,3 +38,7 @@ test('approval rejects unreviewed sources, incomplete drafts, and repeated recip
   const previous: OutreachAttempt = { candidateId: 'other', recipientEmail: 'DR@example.edu', scheduledFor: '2026-10-19T12:00:00Z', state: 'queued' };
   assert.throws(() => approveCandidateForQueue(candidate, [previous]), /already been scheduled or contacted/);
 });
+
+test('an otherwise complete draft cannot be approved for a lead from an unverified host', () => {
+  assert.throws(() => approveCandidateForQueue({ ...candidate, evidenceStatus: 'unverified-host' }, []), /unverified host/);
+});

@@ -6,14 +6,13 @@ import { randomUUID } from 'node:crypto';
 import { acceptDiscoveredProfessorLead, rejectDiscoveredProfessorLead } from '../src/application/discovery-lead-review.ts';
 import { triageCandidateEvidence } from '../src/application/evidence-triage.ts';
 import { assessSavedProgram, importAndAssessProgram, approveReviewedDraft, addPlannedAttempts, recordOutreachOutcome, reviewProfessorEvidence, reviewProgramOpportunity, saveApplicantProfile, saveReviewedDraft, toggleOutreachPause, saveAutomaticDiscoverySettings, toggleAutomaticDiscoveryPause } from '../src/web/owner-workflows.ts';
-import { DEFAULT_DISCOVERY_SCHEDULE, type DiscoverySchedule } from '../src/application/automatic-discovery.ts';
+import { DEFAULT_DISCOVERY_SCHEDULE, parseDiscoveryMode, runManualDiscovery, type DiscoverySchedule } from '../src/application/automatic-discovery.ts';
 import { withOwnerData } from '../src/web/owner-data.ts';
 import { OFFICIAL_HOSTS_BY_REGION } from '../src/config/official-host-allowlist.ts';
-import { discoverProfessorCandidates, fetchOfficialPage } from '../src/application/research-discovery.ts';
+import { fetchOfficialPage } from '../src/application/research-discovery.ts';
 import { BraveSearchProvider } from '../src/infrastructure/brave-search-provider.ts';
 import { GeminiDraftProvider } from '../src/infrastructure/gemini-draft-provider.ts';
 import { createEmptyApplicantProfile, parseApplicantProfile } from '../src/domain/applicant-profile.ts';
-import { persistPreparedProfessorEvidence, prepareSavedProfessorEvidence } from '../src/application/professor-research-evidence.ts';
 import { readProfilePreferenceList } from '../src/application/profile-preferences.ts';
 import { publishJobProgress } from '../src/infrastructure/job-progress-bus.ts';
 import { appendPhase3ResultDiagnostic } from '../src/infrastructure/phase3-pilot-diagnostics.ts';
@@ -63,6 +62,7 @@ export async function saveDiscoveryScheduleAction(form: FormData): Promise<never
       const day = Number(text(form, 'dayOfWeek'));
       const schedule: DiscoverySchedule = {
         ...DEFAULT_DISCOVERY_SCHEDULE,
+        mode: parseDiscoveryMode(form.get('mode')),
         enabled: form.get('enabled') === 'on',
         paused: (await repositories.discoverySchedule.get())?.paused ?? DEFAULT_DISCOVERY_SCHEDULE.paused,
         frequency: text(form, 'frequency') as DiscoverySchedule['frequency'],
@@ -135,55 +135,29 @@ export async function runDiscoveryAction(form: FormData): Promise<never> {
   const region = text(form, 'region');
   const hosts = OFFICIAL_HOSTS_BY_REGION[region as keyof typeof OFFICIAL_HOSTS_BY_REGION];
   if (!hosts) return actionRedirect('/leads', 'unavailable');
-  const jobId = randomUUID();
-  let started = false;
   try {
     await withOwnerData(async (repositories) => {
       const profile = await repositories.profiles.get('primary');
       if (!profile || !profile.applicant.target.countries.includes(region)) throw new Error('Region is not configured');
-      const knownIds = new Set((await repositories.candidates.list()).map((candidate) => candidate.id));
-      started = true;
-      publishJobProgress({ jobId, kind: 'discovery', state: 'running', stage: 'starting', updatedAt: new Date().toISOString() });
-      await discoverProfessorCandidates({
-        profile: { ...profile, applicant: { ...profile.applicant, target: { ...profile.applicant.target, countries: [region] } } },
-        provider: new BraveSearchProvider(),
-        repository: repositories.candidates,
-        options: {
-          officialHostsByRegion: { [region]: [...hosts] }, oneSearchPerRegion: true,
-          resultsPerQuery: 3, maxSearches: 1,
-          saveOnlyProfessorProfiles: true,
-          onSearchTargeting: ({ country, mode }) => appendPhase3ResultDiagnostic({
-            stage: 'brave_search', country, hostname: null, outcome: 'search_started', rejectionReasons: [], targetingMode: mode,
-          }),
-          onResultDiagnostic: (diagnostic) => appendPhase3ResultDiagnostic(diagnostic),
-          shouldSaveCandidate: (candidate) => prepareSavedProfessorEvidence({
-            candidate,
-            researchInterests: [...profile.applicant.target.researchInterests, ...profile.applicant.target.fields],
-            checkedAt: new Date().toISOString(),
-          }).recommendation === 'likely relevant',
-          fetchPage: (url) => fetchOfficialPage(url, [...hosts]),
+      const result = await runManualDiscovery({
+        mode: parseDiscoveryMode(form.get('mode')),
+        repositories: {
+          candidates: repositories.candidates, profile: repositories.profiles,
+          schedule: repositories.discoverySchedule, runs: repositories.discoveryRuns, checks: repositories.discoveryChecks,
         },
-      });
-      const retrievedAt = new Date().toISOString();
-      const freshCandidates = (await repositories.candidates.list()).filter((candidate) =>
-        !knownIds.has(candidate.id) && (candidate.searchRegion || candidate.country) === region && candidate.leadType === 'professor_profile',
-      );
-      await persistPreparedProfessorEvidence({
-        candidates: freshCandidates,
-        researchInterests: [...profile.applicant.target.researchInterests, ...profile.applicant.target.fields],
-        checkedAt: retrievedAt,
-        runId: `manual:${retrievedAt}`,
-        repository: repositories.discoveryChecks,
-      });
-      publishJobProgress({
-        jobId, kind: 'discovery', state: 'completed', stage: 'completed', completed: 1, total: 1,
-        updatedAt: new Date().toISOString(),
-      });
+        configuredCountries: profile.applicant.target.countries,
+        verifiedCountries: Object.keys(OFFICIAL_HOSTS_BY_REGION),
+        officialHostsByRegion: { [region]: [...hosts] },
+        countryCodesByRegion: {},
+        provider: new BraveSearchProvider(),
+        fetchPage: (url, allowed, openWeb) => fetchOfficialPage(url, allowed, fetch, undefined, openWeb),
+        onProgress: publishJobProgress,
+        onResultDiagnostic: appendPhase3ResultDiagnostic,
+      }, region);
+      if (result.state !== 'completed') throw new Error('Discovery unavailable');
     });
-  } catch (error) {
-    if (started) publishJobProgress({ jobId, kind: 'discovery', state: 'failed', stage: 'failed', updatedAt: new Date().toISOString() });
-    return handleActionFailure(error, '/leads');
-  }
+  } catch (error) { return handleActionFailure(error, '/leads'); }
+  revalidatePath('/discovery');
   return actionRedirect('/leads');
 }
 
