@@ -1,4 +1,4 @@
-import { isOwnerSession } from './owner-access.ts';
+import { matchesConfiguredOwner } from './owner-access.ts';
 import { getToken } from 'next-auth/jwt';
 
 export interface SocketOwnerToken {
@@ -7,7 +7,7 @@ export interface SocketOwnerToken {
 }
 
 export function isSocketOwnerToken(token: SocketOwnerToken | null, configuredOwnerEmail: string | undefined): boolean {
-  return Boolean(token && token.ownerAllowed === true && isOwnerSession({
+  return Boolean(token && token.ownerAllowed === true && matchesConfiguredOwner({
     user: { email: typeof token.email === 'string' ? token.email : null, isOwner: true },
   }, configuredOwnerEmail));
 }

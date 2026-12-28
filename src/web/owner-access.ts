@@ -4,6 +4,7 @@ export interface GoogleOwnerProfile {
 }
 
 export interface OwnerSession {
+  ownerEmail?: string;
   user?: {
     email?: string | null | undefined;
     isOwner?: boolean;
@@ -63,7 +64,30 @@ export function isAllowedGoogleSignIn(providerId: string | undefined, profile: G
   return providerId === 'google' && isVerifiedGoogleOwner(profile, ownerEmail);
 }
 
+export function isDevAuthBypassEnabled(): boolean {
+  return process.env.GRADREACH_DEV_BYPASS_AUTH === 'true' && process.env.NODE_ENV !== 'production';
+}
+
+export async function getRequestOwnerSession(readSession: () => Promise<OwnerSession | null>): Promise<OwnerSession | null> {
+  if (isDevAuthBypassEnabled()) {
+    const ownerEmail = process.env.GRADREACH_OWNER_EMAIL || 'dev-bypass@local.invalid';
+    return { ownerEmail, user: { email: ownerEmail, isOwner: true } };
+  }
+  return readSession();
+}
+
+export async function requireOwnerSession(readSession: () => Promise<OwnerSession | null>, deny: () => never) {
+  const session = await getRequestOwnerSession(readSession);
+  if (!session || !isOwnerSession(session, process.env.GRADREACH_OWNER_EMAIL)) return deny();
+  return session;
+}
+
 export function isOwnerSession(session: OwnerSession | null | undefined, ownerEmail: string | undefined): boolean {
+  return isDevAuthBypassEnabled() || matchesConfiguredOwner(session, ownerEmail);
+}
+
+// Token issuance and socket handshakes always validate the authenticated identity.
+export function matchesConfiguredOwner(session: OwnerSession | null | undefined, ownerEmail: string | undefined): boolean {
   const configuredOwner = normalizedEmail(ownerEmail);
   return Boolean(
     configuredOwner
