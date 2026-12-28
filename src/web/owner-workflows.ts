@@ -15,13 +15,16 @@ export async function getAutomaticDiscoverySettings(repositories: GradReachRepos
   ]);
   const configuredCountries = profile?.applicant.target.countries ?? [];
   const verifiedCountries = configuredCountries.filter((country) => Object.hasOwn(OFFICIAL_HOSTS_BY_REGION, country));
-  return { schedule: savedSchedule ?? { ...DEFAULT_DISCOVERY_SCHEDULE }, verifiedCountries, runs, checks };
+  return { schedule: savedSchedule ?? { ...DEFAULT_DISCOVERY_SCHEDULE }, configuredCountries, verifiedCountries, runs, checks };
 }
 
 export async function saveAutomaticDiscoverySettings(repositories: GradReachRepositories, schedule: DiscoverySchedule) {
   const profile = await repositories.profiles.get('primary');
   if (!profile) throw new Error('Profile is unavailable');
-  const allowed = profile.applicant.target.countries.filter((country) => Object.hasOwn(OFFICIAL_HOSTS_BY_REGION, country));
+  const configured = profile.applicant.target.countries;
+  const allowed = schedule.mode === 'open-web' || schedule.mode === 'hybrid'
+    ? configured
+    : configured.filter((country) => Object.hasOwn(OFFICIAL_HOSTS_BY_REGION, country));
   const validated = validateDiscoverySchedule(schedule, allowed);
   await repositories.discoverySchedule.save(validated);
   return validated;
