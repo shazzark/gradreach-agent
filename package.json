@@ -18,6 +18,7 @@
     "web": "node --experimental-strip-types src/interfaces/web-server.ts --dev",
     "start": "npm run build:server && node dist/interfaces/web-server.js",
     "ops:terminal-app": "npm run build:server && node dist/interfaces/terminal-app.js",
+    "ops:db-reset": "npm run build:server && node dist/interfaces/reset-local-data.js",
     "ops:db-indexes": "npm run build:server && node dist/interfaces/create-indexes.js",
     "ops:db-migrate-discovery": "npm run build:server && node dist/interfaces/migrate-discovery-collections.js",
     "ops:discovery-batch": "npm run build:server && node dist/interfaces/discover-professor-batch.js",

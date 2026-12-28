@@ -24,6 +24,26 @@ Two runtimes exist. `start` and every `ops:*` script first run `npm run build:se
 
 `npm run test:mongodb` requires `MONGODB_TEST_URI` to parse to exactly `gradreach_test` on a disposable test deployment. It migrates legacy discovery collection names if present, writes synthetic fixtures, and drops only its nine named collections in that database. It does not create a unique database or drop the database itself. Never point it at personal or production data. `MONGODB_URI` configures the application; `MONGODB_DATABASE` optionally selects its database. `npm run ops:db-indexes` creates indexes in the configured application database and should only be run after checking that target.
 
+## Reset local discovery data
+
+Stop the website and every discovery or outreach worker before resetting data. Confirm the target database and preserve a separate verified backup. The reset backup copies MongoDB collections and selected local preview files, but it is not an atomic MongoDB snapshot. Concurrent writes can make the backup inconsistent or be lost during the reset. Keep all writers stopped until the command finishes.
+
+From the repository root in PowerShell, inspect the target and planned changes first:
+
+```powershell
+$env:GRADREACH_ALLOW_DATA_RESET='true'
+npm run ops:db-reset -- --dry-run
+```
+
+After reviewing the dry run, enable the explicit reset guard and execute:
+
+```powershell
+$env:GRADREACH_ALLOW_DATA_RESET='true'; npm run ops:db-reset -- --yes
+Remove-Item Env:GRADREACH_ALLOW_DATA_RESET
+```
+
+The reset is refused in production or when the database name contains prod. It drops all non-system collections in the selected database, including collections belonging to other applications if they share it. Local discovery preview files under `private-data/discovery-previews`, `outputs/discovery-previews`, and `reports/discovery-previews` are included when present. Preserve the backup outside the working tree according to your data-handling needs.
+
 ## Discovery collection rename
 
 Discovery leads are stored in `discovery_leads`; their saved triage recommendations are stored in `lead_triage_recommendations`. After MongoDB connectivity is available, before using a database that still has `professor_candidates` or `candidate_evidence_triage`, take a verified backup, stop every GradReach app and scheduler instance, and confirm the effective database (`MONGODB_DATABASE` when set, otherwise the database in the URI). Then run `npm run ops:db-migrate-discovery` using an account permitted to rename collections. The command renames collections in place with `dropTarget: false`, preserving documents, IDs, and indexes. It is safe to rerun after a partial migration. If both an old and replacement name already exist, it stops without overwriting or merging either collection. Afterward, verify the new collection counts and index names and confirm the old names are gone before restarting GradReach. Application storage and index creation refuse to proceed while legacy collection names remain; the application role must be able to list collection names for this startup guard.
