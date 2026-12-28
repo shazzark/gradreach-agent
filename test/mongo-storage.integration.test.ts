@@ -25,7 +25,7 @@ const mongoUri = getEnabledMongoTestUri({
 const examplePath = new URL('../private.profile.example.json', import.meta.url);
 const testCollections = [
   'applicant_profiles', 'professor_candidates', 'candidate_evidence_triage', 'discovery_leads', 'lead_triage_recommendations', 'programs', 'opportunities', 'program_assessments', 'outreach_control', 'outreach_attempts',
-  'discovery_job_runs',
+  'discovery_job_runs', 'discovery_schedule',
   'saved_lead_reprocess_runs', 'confirmed_professors', 'scheduler_heartbeat',
 ];
 
@@ -181,6 +181,17 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     await assert.rejects(repositories.schedulerHeartbeat.updateSchedulerHeartbeat('mailer' as never), /known scheduler worker/);
     await assert.rejects(repositories.schedulerHeartbeat.updateSchedulerHeartbeat('outreach', 'not-a-date'), /lastHeartbeatAt must be a valid date/);
 
+    stage = 'manual_search_lock';
+    const lockClaims = await Promise.all(Array.from({ length: 12 }, (_, index) =>
+      repositories.discoverySchedule.acquireManualSearch(`search-${index}`)));
+    assert.equal(lockClaims.filter(Boolean).length, 1);
+    const winner = lockClaims.indexOf(true);
+    await repositories.discoverySchedule.releaseManualSearch('other-search');
+    assert.equal(await repositories.discoverySchedule.acquireManualSearch('blocked-search'), false);
+    await repositories.discoverySchedule.releaseManualSearch(`search-${winner}`);
+    assert.equal(await repositories.discoverySchedule.acquireManualSearch('next-search'), true);
+    await repositories.discoverySchedule.releaseManualSearch('next-search');
+
     stage = 'discovery_run_diagnostic_storage';
     const discoveryRun = {
       id: 'synthetic-diagnostic-run', hostless: true, mode: 'hybrid' as const, scheduledFor: '2026-10-20T09:00:00.000Z', startedAt: '2026-10-20T09:00:00.000Z',
@@ -241,7 +252,8 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     await repositories.discoveryRuns.recordDiagnostic(interruptedRun.id, durableDiagnostic);
     await repositories.discoveryRuns.recordDiagnostic(interruptedRun.id, durableDiagnostic);
     await repositories.discoveryRuns.recordDiagnostic(interruptedRun.id, { ...durableDiagnostic, reason: 'token-canary' } as never);
-    await repositories.discoveryRuns.recordProgress(interruptedRun.id, { ...interruptedRun.counts, searches: 1, results: 2, pageFetches: 3 });
+    await repositories.discoveryRuns.recordProgress(interruptedRun.id, { ...interruptedRun.counts, searches: 1, results: 2, pageFetches: 3 }, 'fetching_pages');
+    assert.equal((await repositories.discoveryRuns.get(interruptedRun.id))?.progressStage, 'fetching_pages');
     const countryOutcome = { mode: 'hybrid' as const, hostless: true, country: 'Synthetic country', runId: interruptedRun.id, state: 'completed' as const, counts: interruptedRun.counts };
     const { country: _country, ...batchBase } = interruptedRun;
     const syntheticBatch = { ...batchBase, id: 'synthetic-incremental-batch', scheduledFor: '2026-10-23T09:00:00.000Z', countries: ['Synthetic country'], runKind: 'batch' as const, countryOutcomes: [], state: 'running' as const };
