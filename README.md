@@ -39,7 +39,7 @@ Copy `.env.example` to an ignored `.env` for local settings. Process environment
 - `AUTH_SECRET` must contain at least 32 UTF-8 bytes and is required for account authentication and session protection. Store it securely and use the same value across instances.
 - `AUTH_URL` specifies the canonical deployed origin. Set `AUTH_TRUST_HOST=true` only for a trusted host configuration.
 - `AUTH_TRUST_PROXY=true` enables forwarded client IP handling. Enable it only behind a trusted proxy that replaces client-supplied forwarding headers. With it unset, rate limits use an unknown IP value.
-- `RESEND_API_KEY` and `EMAIL_FROM` configure verification and recovery mail. The legacy `AUTH_MAIL_FROM` is accepted if `EMAIL_FROM` is unset. Production refuses account mail operations if either setting is missing. In development with neither configured, the code is emitted to the server console for local testing.
+- `RESEND_API_KEY` and `AUTH_MAIL_FROM` configure verification and recovery mail. `EMAIL_FROM` is accepted if `AUTH_MAIL_FROM` is unset. Production refuses account mail operations if either setting is missing. In development with neither configured, the code is emitted to the server console for local testing.
 - `SEARCH_PROVIDER_API_KEY` enables Brave Search. `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` configure optional Gemini features.
 - `GRADREACH_DISCOVERY_SCHEDULER_ENABLED` and `OUTREACH_SENDING_ENABLED` remain explicit opt-ins for the discovery and legacy outreach workers. Keep both disabled until their target and credentials have been reviewed.
 

@@ -82,7 +82,7 @@ const duplicate = (error: unknown) => error instanceof MongoServerError && error
 
 export function accountMailer(): { sendCode: SendCode; sendWelcome: SendWelcome } {
   const key = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM || process.env.AUTH_MAIL_FROM;
+  const from = process.env.AUTH_MAIL_FROM || process.env.EMAIL_FROM;
   if (!key || !from) {
     if (process.env.NODE_ENV === 'production' || key || from) {
       if (!key) console.error('[account-mail] missing_resend_api_key');
@@ -95,17 +95,26 @@ export function accountMailer(): { sendCode: SendCode; sendWelcome: SendWelcome 
     };
   }
   async function send(email: string, subject: string, text: string, idempotencyKey?: string) {
+    let response: Response;
     try {
-      const response = await fetch('https://api.resend.com/emails', {
+      response = await fetch('https://api.resend.com/emails', {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
         headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json',
           ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
         body: JSON.stringify({ from, to: [email], subject, text }),
       });
-      await response.body?.cancel();
-      if (!response.ok) throw mailFailure();
-    } catch {
-      console.error('[account-mail] delivery_failed');
+    } catch (error) {
+      const category = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+        ? 'delivery_timeout' : 'delivery_network_failed';
+      console.error('[account-mail] %s', category);
+      throw mailFailure();
+    }
+    await response.body?.cancel().catch(() => undefined);
+    if (!response.ok) {
+      const category = response.status === 401 || response.status === 403 ? 'delivery_auth_failed'
+        : response.status === 429 ? 'delivery_rate_limited'
+          : response.status >= 500 ? 'delivery_provider_failed' : 'delivery_rejected';
+      console.error('[account-mail] %s', category);
       throw mailFailure();
     }
   }

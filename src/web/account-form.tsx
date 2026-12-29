@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useActionState, useState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   forgotAction, resendAction, resetAction, resetVerifyAction, signupAction, verifyAction,
@@ -9,12 +9,20 @@ import {
 import { ui } from './ui-classes.ts';
 
 type FormKind = 'signup' | 'login' | 'verify' | 'resend' | 'forgot' | 'reset';
-const initial = { message: '' };
+const initial: { message: string; ok?: boolean; next?: 'verify' | 'login'; email?: string } = { message: '' };
 
 function LoginForm() {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('gradreach-email-verified') === 'true') {
+        sessionStorage.removeItem('gradreach-email-verified');
+        setMessage('Email verified. You can sign in.');
+      }
+    } catch { /* Sign-in remains available if storage is disabled. */ }
+  }, []);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
@@ -58,7 +66,7 @@ function ResetPasswordForm({ ticket }: { ticket: string }) {
   return <form action={submit} className="grid gap-4">
     <label className={ui.formLabel}>New password
       <input className={ui.input} name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} required/>
-      <span className="text-xs font-normal text-muted">Use 8 to 72 bytes, including a letter and a number.</span>
+      <span className="text-xs font-normal text-muted">Use 8–72 characters, including at least one letter and one number.</span>
     </label>
     {state.message && <p className={ui.note} role="status" aria-live="polite">{state.message}</p>}
     <button type="submit" className={ui.primaryButton} disabled={pending}>{pending ? 'Please wait…' : 'Set new password'}</button>
@@ -87,11 +95,30 @@ function AccountForm({ kind }: { kind: FormKind }) {
 }
 
 function AccountActionForm({ kind }: { kind: Exclude<FormKind, 'login' | 'reset'> }) {
+  const router = useRouter();
   const action = {
     signup: signupAction, verify: verifyAction,
     resend: resendAction, forgot: forgotAction,
   }[kind];
   const [state, dispatch, pending] = useActionState(action, initial);
+  const [email, setEmail] = useState('');
+  useEffect(() => {
+    if (kind === 'verify' || kind === 'resend') {
+      try { setEmail(sessionStorage.getItem('gradreach-verification-email') ?? ''); } catch { /* Optional prefill. */ }
+    }
+  }, [kind]);
+  useEffect(() => {
+    if (state.next === 'verify') {
+      try { if (state.email) sessionStorage.setItem('gradreach-verification-email', state.email); } catch { /* Optional prefill. */ }
+      router.push('/verify-email');
+    } else if (state.next === 'login') {
+      try {
+        sessionStorage.removeItem('gradreach-verification-email');
+        sessionStorage.setItem('gradreach-email-verified', 'true');
+      } catch { /* Sign-in does not depend on storage. */ }
+      router.push('/login');
+    }
+  }, [state.next, state.email, router]);
   const password = kind === 'signup';
   const code = kind === 'verify';
   const label = {
@@ -104,14 +131,14 @@ function AccountActionForm({ kind }: { kind: Exclude<FormKind, 'login' | 'reset'
       <input className={ui.input} type="text" name="name" autoComplete="name" maxLength={100} required/>
     </label>}
     <label className={ui.formLabel}>Email address
-      <input className={ui.input} type="email" name="email" autoComplete="email" maxLength={254} required/>
+      <input className={ui.input} type="email" name="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} required/>
     </label>
     {code && <label className={ui.formLabel}>Six-digit code
       <input className={ui.input} name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} required/>
     </label>}
     {password && <label className={ui.formLabel}>Password
       <input className={ui.input} name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} required/>
-      <span className="text-xs font-normal text-muted">Use 8 to 72 bytes, including a letter and a number.</span>
+      <span className="text-xs font-normal text-muted">Use 8–72 characters, including at least one letter and one number.</span>
     </label>}
     {state.message && <p className={ui.note} role="status" aria-live="polite">{state.message}</p>}
     <button type="submit" className={ui.primaryButton} disabled={pending}>{pending ? 'Please wait…' : label}</button>

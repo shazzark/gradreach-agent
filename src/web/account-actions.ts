@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 import { AuthError } from '../application/account-auth.ts';
 import { accountRequestContext, reportAccountFailure, withAccountAuth } from './account-service.ts';
 
-type FormState = { message: string };
+type FormState = { message: string; ok?: boolean; next?: 'verify' | 'login'; email?: string };
 function data(form: FormData) {
   return Object.fromEntries(['name', 'email', 'password', 'code', 'ticket'].map((key) => [key, form.get(key)]));
 }
@@ -17,7 +17,7 @@ async function requestAction(
   try {
     const context = accountRequestContext(await headers());
     await withAccountAuth(context, (service) => service[action](data(form)));
-    return { message: success };
+    return { message: success, ok: true };
   } catch (error) {
     if (error instanceof AuthError && error.status === 400) {
       return { message: action === 'signup'
@@ -30,10 +30,14 @@ async function requestAction(
 }
 
 export async function signupAction(_state: FormState, form: FormData): Promise<FormState> {
-  return requestAction(form, 'signup', 'If the account can be created, a verification code will be sent.');
+  const result = await requestAction(form, 'signup', 'If the account can be created, a verification code will be sent.');
+  if (!result.ok) return result;
+  const email = form.get('email');
+  return { ...result, next: 'verify', ...(typeof email === 'string' ? { email: email.trim() } : {}) };
 }
 export async function verifyAction(_state: FormState, form: FormData): Promise<FormState> {
-  return requestAction(form, 'verify', 'Email verified. You can sign in.');
+  const result = await requestAction(form, 'verify', 'Email verified. You can sign in.');
+  return result.ok ? { ...result, next: 'login' } : result;
 }
 export async function resendAction(_state: FormState, form: FormData): Promise<FormState> {
   return requestAction(form, 'resend', 'If the account needs verification, a code will be sent.');
