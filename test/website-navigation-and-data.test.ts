@@ -5,7 +5,7 @@ import type { ProfessorCandidate } from '../src/domain/outreach-queue.ts';
 import type { GradReachRepositories } from '../src/infrastructure/mongo-storage.ts';
 import { createEmptyApplicantProfile } from '../src/domain/applicant-profile.ts';
 import { loadOwnerWorkspace } from '../src/web/owner-workspace-loader.ts';
-import { isWorkspaceNavigationActive, workspaceNavigation } from '../src/web/workspace-navigation.ts';
+import { activeGoal, isWorkspaceNavigationActive, workspaceGoals, workspaceNavigation } from '../src/web/workspace-navigation.ts';
 
 test('workspace navigation covers each focused feature route and marks only its current page', () => {
   const expected = ['/workspace', '/leads', '/confirmed-professors', '/programs', '/profile', '/drafts', '/outreach', '/discovery'];
@@ -15,24 +15,25 @@ test('workspace navigation covers each focused feature route and marks only its 
   assert.equal(isWorkspaceNavigationActive('/leads', '/workspace'), false);
 });
 
-test('workspace navigation provides an accessible responsive mobile toggle and active link state', async () => {
+test('workspace goals follow the current view and stay inactive on tool pages', () => {
+  assert.deepEqual(workspaceGoals.map(item => item.label), ['Find matches', 'Saved', 'Applications']);
+  assert.equal(activeGoal('/workspace', null), '/workspace');
+  assert.equal(activeGoal('/workspace', 'unknown'), '/workspace');
+  assert.equal(activeGoal('/workspace', 'saved'), '/workspace?view=saved');
+  assert.equal(activeGoal('/workspace', 'applications'), '/workspace?view=applications');
+  assert.equal(activeGoal('/profile', 'saved'), undefined);
+});
+
+test('workspace tools and sign-out remain accessible in the account disclosure', async () => {
   const source = await readFile(new URL('../src/web/workspace-navigation-client.tsx', import.meta.url), 'utf8');
-  assert.match(source, /lg:hidden/);
-  assert.match(source, /lg:flex/);
   assert.match(source, /aria-expanded=\{open\}/);
-  assert.match(source, /aria-controls="workspace-mobile-navigation"/);
-  assert.match(source, /aria-current=\{active \? 'page' : undefined\}/);
-  assert.match(source, /fixed inset-0 z-40/);
-  assert.match(source, /fixed bottom-0 left-0 top-14/);
-  assert.match(source, /fixed inset-y-0 left-0.*w-\[232px\]/s);
+  assert.match(source, /aria-controls="account-tools"/);
+  assert.match(source, /id="account-tools" hidden=\{!open\}/);
   assert.match(source, /event\.key === 'Escape'/);
-  assert.match(source, /event\.key !== 'Tab'/);
-  assert.match(source, /Close navigation menu/);
-  assert.match(source, /onClick=\{closeMenu\}/);
-  assert.match(source, /hidden=\{!open\}/);
+  assert.match(source, /trigger\.current\?\.focus/);
+  assert.match(source, /action=\{signOutAction\}/);
   const shell = await readFile(new URL('../app/(owner)/layout.tsx', import.meta.url), 'utf8');
   assert.match(shell, /<WorkspaceNavigation\s*\/>/);
-  assert.doesNotMatch(shell, /Research desk/);
 });
 
 test('workspace loader uses saved repository values for profile, leads, programs and outreach counts', async () => {
