@@ -323,15 +323,14 @@ export async function createAccountAuth(
       const user = await consume(parsed.data.email, parsed.data.code, 'verify');
       const now = clock();
       const updated = await users.updateOne({ _id: user.id, emailVerifiedAt: null }, { $set: { emailVerifiedAt: now, updatedAt: now } });
+      if (updated.modifiedCount !== 1) throw invalidCode();
       await audit('verify_email', user.email, user.id);
-      if (updated.modifiedCount === 1) {
-        try {
-          const welcome = sendWelcome ?? (sendCode ? async () => {} : accountMailer().sendWelcome);
-          await welcome(user.email, user.id);
-        } catch {
-          // Verification must remain complete even when the mail provider fails.
-          console.error('[account-mail] welcome_delivery_failed');
-        }
+      try {
+        const welcome = sendWelcome ?? (sendCode ? async () => {} : accountMailer().sendWelcome);
+        await welcome(user.email, user.id);
+      } catch {
+        // Verification must remain complete even when the mail provider fails.
+        console.error('[account-mail] welcome_delivery_failed');
       }
     },
 
@@ -388,7 +387,11 @@ export async function createAccountAuth(
       if (existing && existing.lockedUntil > now) throw new AuthError('Invalid email or password', 429, existing.lockedUntil);
       const user = await users.findOne({ email });
       const matches = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
-      if (!matches || !user?.emailVerifiedAt) {
+      // Only disclose the next step after proof of the password.
+      if (matches && user && !user.emailVerifiedAt) {
+        throw new AuthError('Email verification required', 403);
+      }
+      if (!matches || !user) {
         // Increment and set the lock together so simultaneous failures cannot lose a tier.
         const failure = await limits.findOneAndUpdate({ _id: key }, [
           { $set: { failedCount: { $add: [1, { $cond: [

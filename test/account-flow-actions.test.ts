@@ -43,5 +43,8 @@ test('signup navigates to verification for generic success and keeps errors on t
   globals.__accountFlowTestService = { verify: async () => {} };
   assert.equal((await verifyAction({ message: '' }, form)).next, 'login');
   globals.__accountFlowTestService = { verify: async () => { throw new AuthError('invalid', 400); } };
-  assert.equal((await verifyAction({ message: '' }, form)).next, undefined);
+  const invalid = await verifyAction({ message: '' }, form);
+  assert.equal(invalid.next, undefined);
+  assert.match(invalid.message, /code is invalid or expired/);
+  assert.doesNotMatch(invalid.message, /person@example/);
 });
