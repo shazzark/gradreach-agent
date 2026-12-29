@@ -9,7 +9,11 @@ primary_region = "jnb"
   NODE_ENV = "production"
   PORT = "3000"
 
+[processes]
+  app = "node node_modules/next/dist/bin/next start --hostname 0.0.0.0"
+
 [http_service]
+  processes = ["app"]
   internal_port = 3000
   force_https = true
   auto_stop_machines = "off"
