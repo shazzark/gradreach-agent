@@ -52,6 +52,7 @@ interface ResetTicket {
 
 type Purpose = 'verify' | 'reset';
 type SendCode = (email: string, code: string, purpose: Purpose) => Promise<void>;
+type SendWelcome = (email: string, userId: string) => Promise<void>;
 type Action = 'signup' | 'verify_email' | 'login_success' | 'login_fail' | 'account_locked'
   | 'password_reset_request' | 'password_reset_success' | 'logout';
 
@@ -79,24 +80,42 @@ const invalidCode = () => new AuthError('Invalid or expired code');
 const mailFailure = () => new AuthError('Email delivery unavailable', 503);
 const duplicate = (error: unknown) => error instanceof MongoServerError && error.code === 11000;
 
-function mailer(): SendCode {
+export function accountMailer(): { sendCode: SendCode; sendWelcome: SendWelcome } {
   const key = process.env.RESEND_API_KEY;
-  const from = process.env.AUTH_MAIL_FROM;
+  const from = process.env.EMAIL_FROM || process.env.AUTH_MAIL_FROM;
   if (!key || !from) {
-    if (process.env.NODE_ENV === 'production' || key || from) throw mailFailure();
-    return async (_email, code, purpose) => { console.info('[development] %s code: %s', purpose, code); };
+    if (process.env.NODE_ENV === 'production' || key || from) {
+      if (!key) console.error('[account-mail] missing_resend_api_key');
+      if (!from) console.error('[account-mail] missing_sender');
+      throw mailFailure();
+    }
+    return {
+      sendCode: async (_email, code, purpose) => { console.info('[development] %s code: %s', purpose, code); },
+      sendWelcome: async () => {},
+    };
   }
-  return async (email, code, purpose) => {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
-      headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        from, to: [email], subject: purpose === 'verify' ? 'Verify your GradReach email' : 'Reset your GradReach password',
-        text: 'Your GradReach code is ' + code + '. It expires in 15 minutes. Never share this code.',
-      }),
-    });
-    await response.body?.cancel();
-    if (!response.ok) throw mailFailure();
+  async function send(email: string, subject: string, text: string, idempotencyKey?: string) {
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
+        headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json',
+          ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
+        body: JSON.stringify({ from, to: [email], subject, text }),
+      });
+      await response.body?.cancel();
+      if (!response.ok) throw mailFailure();
+    } catch {
+      console.error('[account-mail] delivery_failed');
+      throw mailFailure();
+    }
+  }
+  return {
+    sendCode: (email, code, purpose) => send(email,
+      purpose === 'verify' ? 'Verify your GradReach email' : 'Reset your GradReach password',
+      'Your GradReach code is ' + code + '. It expires in 15 minutes. Never share this code.'),
+    sendWelcome: (email, userId) => send(email, 'Welcome to GradReach',
+      'Welcome to GradReach. Your email address has been verified and you can now sign in.',
+      `gradreach-welcome/${userId}`),
   };
 }
 
@@ -105,7 +124,7 @@ function publicUser({ id, name, email, role, tokenVersion }: User): SessionUser 
 }
 
 export async function createAccountAuth(
-  db: Db, context: { ip: string; userAgent: string }, sendCode?: SendCode, clock = () => new Date(),
+  db: Db, context: { ip: string; userAgent: string }, sendCode?: SendCode, clock = () => new Date(), sendWelcome?: SendWelcome,
 ) {
   if (!process.env.AUTH_SECRET || Buffer.byteLength(process.env.AUTH_SECRET, 'utf8') < 32) {
     throw new AuthError('Authentication unavailable', 503);
@@ -192,7 +211,7 @@ export async function createAccountAuth(
     const parsed = address.safeParse(input);
     if (!parsed.success) return;
     const { email } = parsed.data;
-    const send = sendCode ?? mailer();
+    const send = sendCode ?? accountMailer().sendCode;
     // Apply separate limits to the address and network source. A combined
     // IP/email key alone can be bypassed by varying either input.
     if (!await claim(digest('request-email', purpose, email), MINUTE)) return;
@@ -211,7 +230,7 @@ export async function createAccountAuth(
     async signup(input: unknown) {
       const parsed = registration.safeParse(input);
       if (!parsed.success) throw new AuthError('Enter a name, valid email and password of 8–72 bytes including a letter and number');
-      const send = sendCode ?? mailer();
+      const send = sendCode ?? accountMailer().sendCode;
       const { name, email, password } = parsed.data;
       if (!await claim(digest('signup-email', email), MINUTE)) return;
       if (!await claim(digest('signup-ip', context.ip), MINUTE)) return;
@@ -244,8 +263,17 @@ export async function createAccountAuth(
       if (!parsed.success) throw invalidCode();
       const user = await consume(parsed.data.email, parsed.data.code, 'verify');
       const now = clock();
-      await users.updateOne({ _id: user.id }, { $set: { emailVerifiedAt: now, updatedAt: now } });
+      const updated = await users.updateOne({ _id: user.id, emailVerifiedAt: null }, { $set: { emailVerifiedAt: now, updatedAt: now } });
       await audit('verify_email', user.email, user.id);
+      if (updated.modifiedCount === 1) {
+        try {
+          const welcome = sendWelcome ?? (sendCode ? async () => {} : accountMailer().sendWelcome);
+          await welcome(user.email, user.id);
+        } catch {
+          // Verification must remain complete even when the mail provider fails.
+          console.error('[account-mail] welcome_delivery_failed');
+        }
+      }
     },
 
     async verifyReset(input: unknown) {

@@ -18,10 +18,10 @@ Replace the placeholder `app` in `fly.toml` with that app name and choose the ne
 Set the values in Fly secrets, using real values locally in place of the placeholders. Do not put credentials into `fly.toml`, source control, issue comments, screenshots, or shared shell history; use your shell's secure input facilities where appropriate. Use a dedicated MongoDB database and a high-entropy `AUTH_SECRET` of at least 32 UTF-8 bytes.
 
 ```sh
-fly secrets set MONGODB_URI='<atlas-connection-string>' MONGODB_DATABASE='<database-name>' AUTH_SECRET='<at-least-32-byte-random-secret>' AUTH_URL='https://<app-name>.fly.dev' AUTH_TRUST_HOST='true' RESEND_API_KEY='<resend-api-key>' AUTH_MAIL_FROM='<verified-sender-address>' --app <app-name>
+fly secrets set MONGODB_URI='<atlas-connection-string>' MONGODB_DATABASE='<database-name>' AUTH_SECRET='<at-least-32-byte-random-secret>' AUTH_URL='https://<app-name>.fly.dev' AUTH_TRUST_HOST='true' RESEND_API_KEY='<resend-api-key>' EMAIL_FROM='<verified-sender-address>' --app <app-name>
 ```
 
-`MONGODB_DATABASE` is optional if the connection string selects the intended database. Production verification and password recovery require both `RESEND_API_KEY` and `AUTH_MAIL_FROM`; configure a sender verified with Resend. Set `SEARCH_PROVIDER_API_KEY` for manual Brave discovery and optionally `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` for Gemini features:
+`MONGODB_DATABASE` is optional if the connection string selects the intended database. Production verification and password recovery require both `RESEND_API_KEY` and `EMAIL_FROM`; configure a sender verified with Resend. The legacy `AUTH_MAIL_FROM` is accepted when `EMAIL_FROM` is unset. Set `SEARCH_PROVIDER_API_KEY` for manual Brave discovery and optionally `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` for Gemini features:
 
 ```sh
 fly secrets set SEARCH_PROVIDER_API_KEY='<brave-api-key>' --app <app-name>

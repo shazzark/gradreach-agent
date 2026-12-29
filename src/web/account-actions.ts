@@ -2,7 +2,7 @@
 
 import { headers } from 'next/headers';
 import { AuthError } from '../application/account-auth.ts';
-import { accountRequestContext, withAccountAuth } from './account-service.ts';
+import { accountRequestContext, reportAccountFailure, withAccountAuth } from './account-service.ts';
 
 type FormState = { message: string };
 function data(form: FormData) {
@@ -24,6 +24,7 @@ async function requestAction(
         ? 'Check the name, email and password, then try again.'
         : 'The code or account details are invalid or expired.' };
     }
+    if (!(error instanceof AuthError) || error.status >= 500) reportAccountFailure(action, error);
     return { message: 'The service is currently unavailable. Please try again later.' };
   }
 }
@@ -46,6 +47,7 @@ export async function resetVerifyAction(_state: { message: string; ticket?: stri
     const result = await withAccountAuth(context, (service) => service.verifyReset(data(form)));
     return { message: 'Code verified. Choose a new password.', ticket: result.ticket };
   } catch (error) {
+    if (!(error instanceof AuthError) || error.status >= 500) reportAccountFailure('verify_reset', error);
     return { message: error instanceof AuthError && error.status === 400
       ? 'The code is invalid or expired.' : 'The service is currently unavailable. Please try again later.' };
   }
