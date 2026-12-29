@@ -23,7 +23,8 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
   const hello = await db.admin().command({ hello: 1 });
   assert.ok(!hello.setName && !hello.msg);
   assert.deepEqual(await db.listCollections().toArray(), []);
-  let now = new Date('2026-10-22T12:00:00.000Z');
+  // Keep TTL indexes from deleting fixtures because a hard-coded clock is in the past.
+  let now = new Date();
   const delivered: Array<{email:string; code:string; purpose:string}> = [];
   const welcomed: Array<{email:string; userId:string}> = [];
   const auth = await createAccountAuth(db, { ip: '192.0.2.1', userAgent: 'test-browser' },

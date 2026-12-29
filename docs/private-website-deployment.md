@@ -12,7 +12,7 @@ Set the following values in the host's private environment settings:
 - `AUTH_SECRET`, a random secret of at least 32 UTF-8 bytes, identical across application instances. Changing it invalidates existing sessions and outstanding verification and reset codes.
 - `AUTH_URL`, the public canonical HTTPS origin, and `AUTH_TRUST_HOST=true` only when the host is trusted.
 - `AUTH_TRUST_PROXY=true` only behind a trusted proxy that replaces client-supplied forwarding headers. Otherwise all clients share an unknown IP rate-limit key.
-- `RESEND_API_KEY` and `EMAIL_FROM` for verification and password recovery mail. Both are required in production; the legacy `AUTH_MAIL_FROM` is accepted when `EMAIL_FROM` is unset.
+- `RESEND_API_KEY` and `AUTH_MAIL_FROM` for verification and password recovery mail. Both are required in production; `EMAIL_FROM` is accepted when `AUTH_MAIL_FROM` is unset.
 - `SEARCH_PROVIDER_API_KEY` for explicitly requested Brave searches. Optional Gemini settings are documented in the README.
 
 Do not expose these values to client-side code or commit them. Auth.js uses HttpOnly, SameSite=Lax session cookies, with Secure cookies in production. Session access checks the account's current token version.
