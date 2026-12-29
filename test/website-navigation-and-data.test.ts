@@ -99,14 +99,9 @@ test('private route source files load through the authenticated owner workspace 
   assert.match(error, /role="alert"/);
   const ownerLayout = await readFile(new URL('../app/(owner)/layout.tsx', import.meta.url), 'utf8');
   const confirmedPage = await readFile(new URL('../app/(owner)/confirmed-professors/page.tsx', import.meta.url), 'utf8');
-  const confirmedLoader = await readFile(new URL('../src/web/confirmed-professors-data.ts', import.meta.url), 'utf8');
   assert.match(ownerLayout, /await requireOwner\(\)/);
-  assert.match(confirmedPage, /loadConfirmedProfessorPreviewData/);
+  assert.doesNotMatch(confirmedPage, /loadConfirmedProfessorPreviewData|discovery-previews|local preview/i);
   assert.match(confirmedPage, /repositories\.confirmedProfessors\.list\(\)/);
   assert.match(confirmedPage, /Saved in MongoDB/);
-  assert.match(confirmedLoader, /import 'server-only'/);
-  assert.doesNotMatch(confirmedLoader, /connectMongoStorage|\.repositories\./);
-  assert.match(confirmedPage, /Local previews are not available yet/);
-  assert.match(confirmedPage, /No verified professors in the available reports/);
   assert.match(confirmedPage, /Confirmed professors/);
 });

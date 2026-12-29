@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import '../src/infrastructure/local-env.ts';
+import { createWorkspaceIndexes, workspaceCollection } from '../src/infrastructure/workspace-collection.ts';
 import { MongoClient } from 'mongodb';
-import type { Document } from 'mongodb';
+import type { Db, Document } from 'mongodb';
 import { parseApplicantProfile } from '../src/domain/applicant-profile.ts';
-import { createPhase2Indexes, createPhase4Indexes, createRepositories } from '../src/infrastructure/mongo-storage.ts';
+import { createPhase2Indexes, createPhase4Indexes, createUserRepositories, createRepositories } from '../src/infrastructure/mongo-storage.ts';
 import { migrateDiscoveryCollections } from '../src/infrastructure/discovery-collection-migration.ts';
 import { assertOpportunityCollectionMigrated, migrateOpportunityCollection, opportunityIdentityHash, opportunitySourceHash } from '../src/infrastructure/opportunity-collection-migration.ts';
 import { safeFailureRecord } from '../src/infrastructure/sanitized-failure.ts';
@@ -24,6 +25,9 @@ const mongoUri = getEnabledMongoTestUri({
 });
 const examplePath = new URL('../private.profile.example.json', import.meta.url);
 const testCollections = [
+  'workspace_applicant_profiles', 'workspace_discovery_leads', 'workspace_opportunities', 'workspace_discovery_schedule',
+  'workspace_discovery_job_runs', 'workspace_discovery_evidence_checks', 'workspace_confirmed_professors', 'workspace_outreach_control', 'workspace_scheduler_heartbeat', 'workspace_outreach_attempts',
+  'workspace_lead_triage_recommendations', 'workspace_program_assessments', 'workspace_saved_lead_reprocess_runs',
   'applicant_profiles', 'professor_candidates', 'candidate_evidence_triage', 'discovery_leads', 'lead_triage_recommendations', 'programs', 'opportunities', 'program_assessments', 'outreach_control', 'outreach_attempts',
   'discovery_job_runs', 'discovery_schedule',
   'saved_lead_reprocess_runs', 'confirmed_professors', 'scheduler_heartbeat',
@@ -71,7 +75,7 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
   const client = new MongoClient(mongoUri!);
   let stage = 'client_connect';
   let connectionFailure: Error | undefined;
-  let db;
+  let db!: Db;
   try {
     try {
       await client.connect();
@@ -126,6 +130,90 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     await createPhase4Indexes(db);
     const repositories = createRepositories(db);
     const profile = parseApplicantProfile(JSON.parse(await readFile(examplePath, 'utf8')) as unknown);
+
+    stage = 'web_account_isolation';
+    await createWorkspaceIndexes(db);
+    assert.throws(() => createUserRepositories(db, ''));
+    const aliceCollection = workspaceCollection(db, 'discovery_leads', 'alice');
+    await assert.rejects(aliceCollection.findOne({ _id: { $in: ['same'] } } as never), /Unsupported workspace record filter/);
+    await assert.rejects(aliceCollection.findOne({ _id: { $ne: 'same', $gt: '' } } as never), /Unsupported workspace record filter/);
+    await assert.rejects(aliceCollection.findOne({ $or: 'not-an-array' } as never), /Invalid workspace filter/);
+    const alice = createUserRepositories(db, 'alice');
+    const bob = createUserRepositories(db, 'bob');
+    await alice.profiles.save('primary', profile);
+    assert.equal(await bob.profiles.get('primary'), undefined);
+    assert.equal(await repositories.profiles.get('primary'), undefined);
+    await alice.candidates.save(sampleCandidate('same', 'test@example.edu'));
+    assert.equal(await bob.candidates.delete('same'), false);
+    assert.deepEqual(await bob.candidates.list(), []);
+    await assert.rejects(bob.candidates.get({ userId: 'alice', key: 'same' } as unknown as string));
+    await bob.candidates.save({ ...sampleCandidate('same', 'test@example.edu'), name: 'Bob fixture' });
+    await assert.rejects(bob.candidates.save(sampleCandidate('other', 'test@example.edu')), { code: 11000 });
+    assert.equal((await alice.candidates.get('same'))?.name, 'Synthetic Professor same');
+    assert.equal(await bob.candidates.delete('same'), true);
+    assert.equal((await alice.candidates.list()).length, 1);
+    await alice.opportunities.save(sampleProgram);
+    assert.equal(await bob.opportunities.findDuplicate(sampleProgram), undefined);
+    await bob.opportunities.save(sampleProgram);
+    assert.equal((await alice.opportunities.findDuplicate(sampleProgram))?.id, sampleProgram.id);
+    assert.equal(await alice.discoverySchedule.acquireManualSearch('same'), true);
+    assert.equal(await bob.discoverySchedule.acquireManualSearch('same'), true);
+    await bob.discoverySchedule.releaseManualSearch('same');
+    assert.equal(await alice.discoverySchedule.acquireManualSearch('other'), false);
+
+    const sampleRun = {
+      id: 'same-run', scheduledFor: '2026-10-20T09:00:00Z', startedAt: '2026-10-20T09:00:00Z',
+      state: 'running' as const,
+      counts: { searches: 0, results: 0, saved: 0, duplicates: 0, rejections: 0, fetchFailures: 0, inspected: 0, inspectionFailures: 0 },
+    };
+    assert.equal(await alice.discoveryRuns.claim(sampleRun), true);
+    assert.equal(await bob.discoveryRuns.claim(sampleRun), true);
+    await alice.discoveryRuns.recordProgress(sampleRun.id, { ...sampleRun.counts, searches: 1 }, 'searching');
+    assert.equal((await alice.discoveryRuns.get(sampleRun.id))?.counts.searches, 1);
+    assert.equal((await bob.discoveryRuns.get(sampleRun.id))?.counts.searches, 0);
+    assert.equal(await bob.discoveryRuns.recoverInterrupted('2026-10-21T00:00:00Z', '2026-10-21T01:00:00Z'), 1);
+    assert.equal((await alice.discoveryRuns.get(sampleRun.id))?.state, 'running');
+    assert.equal((await bob.discoveryRuns.get(sampleRun.id))?.state, 'failed');
+
+    const sharedProfessor = {
+      stableId: 'same-professor', name: 'Synthetic Professor', institution: 'Example University', country: 'Canada',
+      officialProfileUrl: 'https://example.edu/faculty/synthetic', researchEvidence: [],
+      researchStatus: 'matched' as const, researchStatusExplanation: 'Synthetic test evidence.',
+      duplicate: false, sourceReports: ['synthetic'], localOwnerDecision: 'pending' as const,
+      approved: false as const, queued: false as const, sent: false as const,
+    };
+    assert.equal(await alice.confirmedProfessors.upsert(sharedProfessor), 'inserted');
+    assert.deepEqual(await bob.confirmedProfessors.list(), []);
+    assert.equal(await bob.confirmedProfessors.upsert(sharedProfessor), 'inserted');
+    assert.equal(await alice.confirmedProfessors.upsert(sharedProfessor), 'updated');
+    assert.equal((await bob.confirmedProfessors.list()).length, 1);
+
+    const sameAttempt: OutreachAttempt = {
+      candidateId: 'same', recipientEmail: 'test@example.edu',
+      scheduledFor: '2026-10-19T10:00:00Z', state: 'queued',
+    };
+    await alice.attempts.record(sameAttempt);
+    assert.deepEqual(await bob.attempts.listAll(), []);
+    await bob.attempts.record(sameAttempt);
+    const claimedAlice = await alice.attempts.claimForDelivery(sameAttempt, '2026-10-19T09:00:00Z', 3);
+    assert.equal(claimedAlice?.state, 'sending');
+    assert.equal((await bob.attempts.listAll())[0]?.state, 'queued');
+
+    const sharedCheck = { id: 'same-run:same', candidateId: 'same', sourceUrl: 'https://example.edu/', checkedAt: '2026-10-19T10:00:00Z', runId: 'same-run', outcome: 'checked' as const };
+    await alice.discoveryChecks.save(sharedCheck);
+    assert.equal(await alice.discoveryChecks.has('same', 'same-run'), true);
+    assert.equal(await bob.discoveryChecks.has('same', 'same-run'), false);
+    assert.deepEqual(await bob.discoveryChecks.list(), []);
+
+    const control = { paused: false, timeZone: 'Africa/Lagos', dailyLimit: 5 };
+    await alice.schedulerControl.save(control);
+    await bob.schedulerControl.save(control);
+    const reservations = await Promise.all(Array.from({ length: 8 }, () =>
+      alice.schedulerControl.reserveDailySend('2026-10-19T10:00:00Z')));
+    assert.equal(reservations.filter(Boolean).length, 5);
+    assert.equal(await bob.schedulerControl.reserveDailySend('2026-10-19T10:00:00Z'), true);
+    await alice.schedulerHeartbeat.updateSchedulerHeartbeat('discovery', '2026-10-19T10:00:00Z');
+    assert.equal(await bob.schedulerHeartbeat.getSchedulerHeartbeat('discovery'), undefined);
 
     stage = 'profile_storage';
     await repositories.profiles.save('synthetic-profile', profile);

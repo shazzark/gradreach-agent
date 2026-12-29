@@ -15,7 +15,6 @@ import { GeminiDraftProvider } from '../src/infrastructure/gemini-draft-provider
 import { createEmptyApplicantProfile, parseApplicantProfile } from '../src/domain/applicant-profile.ts';
 import { readProfilePreferenceList } from '../src/application/profile-preferences.ts';
 import { publishJobProgress } from '../src/infrastructure/job-progress-bus.ts';
-import { appendPhase3ResultDiagnostic } from '../src/infrastructure/phase3-pilot-diagnostics.ts';
 import { runOpportunityDiscovery } from '../src/application/opportunity-discovery.ts';
 
 function text(form: FormData, name: string): string {
@@ -50,8 +49,11 @@ function handleActionFailure(error: unknown, path: string): never {
 export async function signOutAction(): Promise<void> {
   const { requireOwner } = await import('../src/web/owner-data.ts');
   const { signOut } = await import('../auth.ts');
-  await requireOwner();
-  await signOut({ redirectTo: '/sign-in' });
+  const { withAccountAuth } = await import('../src/web/account-service.ts');
+  const session = await requireOwner();
+  await withAccountAuth({ ip: 'session', userAgent: 'session' }, (service) =>
+    service.logout(session.user.id, session.user.tokenVersion));
+  await signOut({ redirectTo: '/login' });
 }
 
 export async function saveDiscoveryScheduleAction(form: FormData): Promise<never> {
@@ -158,7 +160,6 @@ export async function startManualSearchAction(form: FormData): Promise<{ runId?:
           provider: new BraveSearchProvider(),
           fetchPage: (url, allowed, openWeb) => fetchOfficialPage(url, allowed, fetch, undefined, openWeb),
           onProgress: publishJobProgress,
-          onResultDiagnostic: appendPhase3ResultDiagnostic,
         }, region);
         if ('id' in result && result.id) return { runId: result.id };
         return { error: result.state === 'budget_exhausted' ? 'The daily search budget is exhausted.' : 'The search could not be started.' };

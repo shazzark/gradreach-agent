@@ -1,0 +1,55 @@
+'use server';
+
+import { headers } from 'next/headers';
+import { AuthError } from '../application/account-auth.ts';
+import { accountRequestContext, withAccountAuth } from './account-service.ts';
+
+type FormState = { message: string };
+function data(form: FormData) {
+  return Object.fromEntries(['name', 'email', 'password', 'code', 'ticket'].map((key) => [key, form.get(key)]));
+}
+
+async function requestAction(
+  form: FormData,
+  action: 'signup' | 'verify' | 'resend' | 'forgot' | 'reset',
+  success: string,
+): Promise<FormState> {
+  try {
+    const context = accountRequestContext(await headers());
+    await withAccountAuth(context, (service) => service[action](data(form)));
+    return { message: success };
+  } catch (error) {
+    if (error instanceof AuthError && error.status === 400) {
+      return { message: action === 'signup'
+        ? 'Check the name, email and password, then try again.'
+        : 'The code or account details are invalid or expired.' };
+    }
+    return { message: 'The service is currently unavailable. Please try again later.' };
+  }
+}
+
+export async function signupAction(_state: FormState, form: FormData): Promise<FormState> {
+  return requestAction(form, 'signup', 'If the account can be created, a verification code will be sent.');
+}
+export async function verifyAction(_state: FormState, form: FormData): Promise<FormState> {
+  return requestAction(form, 'verify', 'Email verified. You can sign in.');
+}
+export async function resendAction(_state: FormState, form: FormData): Promise<FormState> {
+  return requestAction(form, 'resend', 'If the account needs verification, a code will be sent.');
+}
+export async function forgotAction(_state: FormState, form: FormData): Promise<FormState> {
+  return requestAction(form, 'forgot', 'If the account exists, a reset code will be sent.');
+}
+export async function resetVerifyAction(_state: { message: string; ticket?: string }, form: FormData): Promise<{ message: string; ticket?: string }> {
+  try {
+    const context = accountRequestContext(await headers());
+    const result = await withAccountAuth(context, (service) => service.verifyReset(data(form)));
+    return { message: 'Code verified. Choose a new password.', ticket: result.ticket };
+  } catch (error) {
+    return { message: error instanceof AuthError && error.status === 400
+      ? 'The code is invalid or expired.' : 'The service is currently unavailable. Please try again later.' };
+  }
+}
+export async function resetAction(_state: FormState, form: FormData): Promise<FormState> {
+  return requestAction(form, 'reset', 'Password reset. You can sign in.');
+}

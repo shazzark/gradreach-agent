@@ -1,16 +1,17 @@
+import type { DefaultSession } from 'next-auth';
 import 'next-auth';
 import 'next-auth/jwt';
 
 declare module 'next-auth' {
   interface Session {
-    user: {
-      isOwner: boolean;
-    } & DefaultSession['user'];
+    user: { id: string; tokenVersion: number; role: 'user' | 'admin' } & DefaultSession['user'];
   }
 }
 
 declare module 'next-auth/jwt' {
   interface JWT {
-    ownerAllowed?: boolean;
+    accountId?: string;
+    tokenVersion?: number;
+    role?: 'user' | 'admin';
   }
 }
