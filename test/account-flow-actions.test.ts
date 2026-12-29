@@ -35,6 +35,11 @@ test('signup navigates to verification for generic success and keeps errors on t
   const unavailable = await signupAction({ message: '' }, form);
   assert.equal(unavailable.next, undefined);
   assert.doesNotMatch(unavailable.message, /database details/);
+  globals.__accountFlowTestService = { signup: async () => { throw new AuthError('provider details', 503); } };
+  const mailUnavailable = await signupAction({ message: '' }, form);
+  assert.equal(mailUnavailable.next, undefined);
+  assert.equal(mailUnavailable.message, unavailable.message);
+  assert.doesNotMatch(JSON.stringify(mailUnavailable), /provider details|person@example|not-persisted/);
   globals.__accountFlowTestService = { verify: async () => {} };
   assert.equal((await verifyAction({ message: '' }, form)).next, 'login');
   globals.__accountFlowTestService = { verify: async () => { throw new AuthError('invalid', 400); } };

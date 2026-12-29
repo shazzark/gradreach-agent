@@ -174,6 +174,40 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
   assert.equal(await second.session(token.accountId, token.tokenVersion), null);
   assert.deepEqual(await currentSession(), null);
 
+  // Exercise the real mail adapter with a mocked provider through verification,
+  // welcome, and password recovery; no external email is sent.
+  const savedFetch = globalThis.fetch;
+  const savedMail = { key: process.env.RESEND_API_KEY, from: process.env.AUTH_MAIL_FROM, fallback: process.env.EMAIL_FROM };
+  t.after(() => {
+    globalThis.fetch = savedFetch;
+    for (const [name, value] of Object.entries({ RESEND_API_KEY: savedMail.key, AUTH_MAIL_FROM: savedMail.from, EMAIL_FROM: savedMail.fallback })) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  });
+  process.env.RESEND_API_KEY = 'integration-test-key';
+  process.env.AUTH_MAIL_FROM = 'sender@example.test';
+  delete process.env.EMAIL_FROM;
+  const mailRequests: Array<{ body: { text: string; subject: string }; key: string | null }> = [];
+  globalThis.fetch = async (_url, options) => {
+    mailRequests.push({ body: JSON.parse(String(options?.body)), key: new Headers(options?.headers).get('Idempotency-Key') });
+    return new Response('{}', { status: 200 });
+  };
+  const mailed = await createAccountAuth(db, { ip: '192.0.2.99', userAgent: 'test-browser' }, undefined, () => now);
+  const mailedEmail = 'mailer@example.test';
+  await mailed.signup({ name: 'Mailer Test', email: mailedEmail, password: pass });
+  const verificationCode = mailRequests[0]?.body.text.match(/\b\d{6}\b/)?.[0];
+  assert.ok(verificationCode);
+  await mailed.verify({ email: mailedEmail, code: verificationCode });
+  await assert.rejects(mailed.verify({ email: mailedEmail, code: verificationCode }), /Invalid or expired/);
+  assert.equal(mailRequests.filter((request) => request.body.subject === 'Welcome to GradReach').length, 1);
+  assert.match(mailRequests[1]?.key ?? '', /^gradreach-welcome\//);
+  await mailed.forgot({ email: mailedEmail });
+  const resetCode = mailRequests[2]?.body.text.match(/\b\d{6}\b/)?.[0];
+  assert.ok(resetCode);
+  const resetTicket = await mailed.verifyReset({ email: mailedEmail, code: resetCode });
+  await mailed.reset({ ticket: resetTicket.ticket, password: 'Newpassword123' });
+  assert.ok(await mailed.login({ email: mailedEmail, password: 'Newpassword123' }));
+
   const audit = await db.collection('auth_audit_logs').find().toArray();
   assert.ok(audit.some((event) => event.action === 'account_locked'));
   assert.ok(audit.some((event) => event.action === 'password_reset_success'));

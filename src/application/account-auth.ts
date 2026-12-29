@@ -80,9 +80,48 @@ const invalidCode = () => new AuthError('Invalid or expired code');
 const mailFailure = () => new AuthError('Email delivery unavailable', 503);
 const duplicate = (error: unknown) => error instanceof MongoServerError && error.code === 11000;
 
+// Provider bodies are untrusted and can contain addresses or other personal data.
+// Only a fixed set of error identifiers may ever reach the log.
+const resendErrorNames = new Set([
+  'validation_error', 'invalid_api_key', 'missing_api_key', 'restricted_api_key',
+  'invalid_access', 'invalid_from_address', 'invalid_to_address', 'invalid_parameter',
+  'missing_required_field', 'domain_not_found', 'rate_limit_exceeded',
+  'application_error', 'internal_server_error', 'insufficient_quota', 'invalid_region',
+]);
+
+async function safeResendErrorName(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return 'unknown';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > 4096) return 'unknown';
+      chunks.push(part.value);
+    }
+    const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (body && typeof body === 'object' && 'name' in body && typeof body.name === 'string'
+      && resendErrorNames.has(body.name)) return body.name;
+  } catch {
+    // Do not expose malformed response bodies or parsing errors.
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  return 'unknown';
+}
+
+function validSender(from: string): boolean {
+  if (/[\r\n]/.test(from)) return false;
+  const display = from.match(/^[^<>]+\s*<([^<>\s]+)>$/);
+  return address.shape.email.safeParse(display ? display[1] : from).success;
+}
+
 export function accountMailer(): { sendCode: SendCode; sendWelcome: SendWelcome } {
   const key = process.env.RESEND_API_KEY;
-  const from = process.env.AUTH_MAIL_FROM || process.env.EMAIL_FROM;
+  const from = process.env.AUTH_MAIL_FROM?.trim() || process.env.EMAIL_FROM?.trim();
   if (!key || !from) {
     if (process.env.NODE_ENV === 'production' || key || from) {
       if (!key) console.error('[account-mail] missing_resend_api_key');
@@ -93,6 +132,15 @@ export function accountMailer(): { sendCode: SendCode; sendWelcome: SendWelcome 
       sendCode: async (_email, code, purpose) => { console.info('[development] %s code: %s', purpose, code); },
       sendWelcome: async () => {},
     };
+  }
+  // Reject malformed secrets rather than silently changing their bytes.
+  if (key !== key.trim() || /\s/.test(key)) {
+    console.error('[account-mail] invalid_resend_api_key_configuration');
+    throw mailFailure();
+  }
+  if (!validSender(from)) {
+    console.error('[account-mail] invalid_sender_configuration');
+    throw mailFailure();
   }
   async function send(email: string, subject: string, text: string, idempotencyKey?: string) {
     let response: Response;
@@ -109,14 +157,16 @@ export function accountMailer(): { sendCode: SendCode; sendWelcome: SendWelcome 
       console.error('[account-mail] %s', category);
       throw mailFailure();
     }
-    await response.body?.cancel().catch(() => undefined);
     if (!response.ok) {
-      const category = response.status === 401 || response.status === 403 ? 'delivery_auth_failed'
+      const category = response.status === 401 ? 'delivery_auth_failed'
+        : response.status === 403 ? 'delivery_forbidden'
         : response.status === 429 ? 'delivery_rate_limited'
           : response.status >= 500 ? 'delivery_provider_failed' : 'delivery_rejected';
-      console.error('[account-mail] %s', category);
+      const code = await safeResendErrorName(response);
+      console.error('[account-mail] %s status=%d code=%s', category, response.status, code);
       throw mailFailure();
     }
+    await response.body?.cancel().catch(() => undefined);
   }
   return {
     sendCode: (email, code, purpose) => send(email,

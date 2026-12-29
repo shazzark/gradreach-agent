@@ -23,6 +23,8 @@ fly secrets set MONGODB_URI='<atlas-connection-string>' MONGODB_DATABASE='<datab
 
 `MONGODB_DATABASE` is optional if the connection string selects the intended database. Production verification and password recovery require both `RESEND_API_KEY` and `AUTH_MAIL_FROM`; configure a sender verified with Resend. `EMAIL_FROM` is accepted when `AUTH_MAIL_FROM` is unset. Set `SEARCH_PROVIDER_API_KEY` for manual Brave discovery and optionally `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` for Gemini features:
 
+The application reads `RESEND_API_KEY` when creating the mailer and does not strip or rewrite it. A key containing whitespace is rejected; update the Fly secret with the exact value rather than logging or printing it. `AUTH_MAIL_FROM` takes precedence when nonblank; otherwise `EMAIL_FROM` is used. Sender values are trimmed and malformed senders are rejected. Account-mail logs include a sanitized category and HTTP status; a 401 indicates an authentication failure, while 403 can indicate sender, domain, permission, or sandbox restrictions. Only allowlisted provider error names are logged. Inspect Fly logs and Resend's domain and account settings without exposing keys, addresses, or codes.
+
 ```sh
 fly secrets set SEARCH_PROVIDER_API_KEY='<brave-api-key>' --app <app-name>
 # Optional, only when using Gemini features:
