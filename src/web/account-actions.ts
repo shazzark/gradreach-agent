@@ -58,5 +58,12 @@ export async function resetVerifyAction(_state: { message: string; ticket?: stri
   }
 }
 export async function resetAction(_state: FormState, form: FormData): Promise<FormState> {
+  const password = form.get('password');
+  if (typeof password !== 'string' || password !== form.get('confirmPassword')) {
+    return { message: 'The passwords do not match.' };
+  }
+  if (password.length < 8 || Buffer.byteLength(password) > 72 || !/\p{L}/u.test(password) || !/\d/.test(password)) {
+    return { message: 'Use 8–72 characters with a letter and number. Try a shorter password if using special characters.' };
+  }
   return requestAction(form, 'reset', 'Password reset. You can sign in.');
 }
