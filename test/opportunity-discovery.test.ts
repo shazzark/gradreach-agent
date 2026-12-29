@@ -99,3 +99,23 @@ test('already-saved official source is recorded as a duplicate instead of anothe
   assert.equal(fixture.records.length, 0);
   assert.ok(result.sources[0]?.stopReasons.includes('duplicate_source'));
 });
+
+test('university search identifies only MSc pages and attributes the exact reviewed host', async () => {
+  const provider: SearchProvider = { async search() {
+    return [{ title: 'Graduate', url: 'https://www.ugent.be/systems', excerpt: 'Graduate research' }];
+  } };
+  const fixture = harness(provider);
+  await runOpportunityDiscovery({
+    repositories: fixture.repositories as never, profile, provider,
+    requestId: '99999999-9999-4999-8999-999999999999',
+    fetchPage: async (url) => ({ url, html: '<h1>MSc Computer Science</h1><p>Research explores distributed systems.</p>' }),
+  });
+  assert.equal((fixture.records[0] as { institution: string }).institution, 'Ghent University');
+  const other = harness(provider);
+  await runOpportunityDiscovery({
+    repositories: other.repositories as never, profile, provider,
+    requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    fetchPage: async (url) => ({ url, html: '<h1>Undergraduate courses</h1><p>Research explores distributed systems.</p>' }),
+  });
+  assert.equal(other.records.length, 0);
+});

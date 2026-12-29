@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { randomUUID } from 'node:crypto';
 import { discoverOpportunitiesAction, importProgramAction, reassessProgramAction, reviewOpportunityAction } from '../../actions.ts';
 import { getOwnerWorkspace, withOwnerData } from '../../../src/web/owner-data.ts';
+import { linkedMscProgramEvidence } from '../../../src/application/program-page-evidence.ts';
+import { LinkedMscPages } from '../../../src/web/linked-msc-pages.tsx';
 import { assessOpportunityFit } from '../../../src/domain/program-assessment.ts';
 import { previewSavedExcerpt } from '../../../src/web/lead-card-view.ts';
 import { safeOfficialSourceUrl } from '../../../src/web/safe-source-url.ts';
@@ -12,9 +14,10 @@ export const metadata: Metadata = { title: { absolute: 'GradReach | Programs' } 
 const facts = ['admissions', 'english', 'tuition', 'funding', 'intake', 'deadline'] as const;
 
 export default async function ProgramsPage({ searchParams }: { searchParams: Promise<{ country?: string; outcome?: string; q?: string; state?: string }> }) {
-  const [{ programs, assessments, profile }, opportunityRuns, query] = await Promise.all([
+  const [{ programs, assessments, profile, candidates }, opportunityRuns, query] = await Promise.all([
     getOwnerWorkspace(), withOwnerData((repositories) => repositories.opportunityDiscoveryRuns.list(10)), searchParams,
   ]);
+  const linkedMscPages = linkedMscProgramEvidence(candidates);
   const latest = new Map(assessments.map((assessment) => [assessment.programId, assessment]));
   const countries = [...new Set(programs.map((program) => program.country).filter(Boolean))].sort();
   const outcomes = [...new Set(assessments.map((assessment) => assessment.overall))].sort();
@@ -50,6 +53,12 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
         <label className={ui.formLabel}>Assessment outcome<select className={ui.input} name="outcome" defaultValue={query.outcome ?? ''}><option value="">All outcomes</option>{outcomes.map((outcome) => <option key={outcome}>{outcome}</option>)}<option value="not assessed">Not assessed</option></select></label>
         <button className={ui.primaryButton} type="submit">Apply filters</button>
       </form>
+    </section>
+
+    <section className={ui.section}>
+      <h2 className={ui.sectionTitle}>MSc pages linked from professor discovery</h2>
+      <p className="text-sm text-muted">These source excerpts were saved during discovery. Review them before relying on a program or application detail.</p>
+      <LinkedMscPages pages={linkedMscPages}/>
     </section>
 
     <section className={ui.section}>
