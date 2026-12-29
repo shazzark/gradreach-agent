@@ -1,7 +1,7 @@
 import { encode } from 'next-auth/jwt';
 import { NextResponse, type NextRequest } from 'next/server';
 import { AuthError } from '../../../../src/application/account-auth.ts';
-import { accountRequestContext, withAccountAuth } from '../../../../src/web/account-service.ts';
+import { accountRequestContext, reportAccountFailure, withAccountAuth } from '../../../../src/web/account-service.ts';
 
 export const runtime = 'nodejs';
 
@@ -12,6 +12,7 @@ export async function POST(request: NextRequest) {
     if (process.env.NODE_ENV === 'production' && !url) throw new Error('Missing canonical origin');
     trustedOrigin = new URL(url || request.url).origin;
   } catch {
+    console.error('[account] action=login failure=invalid_auth_url');
     return NextResponse.json({ error: 'Sign-in is unavailable.' }, { status: 503 });
   }
   const contentType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
@@ -42,7 +43,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
   }
   try {
-    if (!process.env.AUTH_SECRET) throw new Error('Authentication unavailable');
+    if (!process.env.AUTH_SECRET) {
+      console.error('[account] action=login failure=invalid_auth_secret');
+      return NextResponse.json({ error: 'Sign-in is unavailable.' }, { status: 503 });
+    }
     const user = await withAccountAuth(accountRequestContext(request.headers), (service) => service.login(input));
     const secure = process.env.NODE_ENV === 'production' || trustedOrigin.startsWith('https://');
     const name = secure ? '__Secure-authjs.session-token' : 'authjs.session-token';
@@ -55,12 +59,16 @@ export async function POST(request: NextRequest) {
     response.cookies.set(name, token, { httpOnly: true, secure, sameSite: 'lax', path: '/', maxAge });
     return response;
   } catch (error) {
+    if (error instanceof AuthError && error.status === 403) {
+      return NextResponse.json({ error: 'verification_required' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+    }
     if (error instanceof AuthError && error.status === 429 && error.lockedUntil) {
       const retryAfter = Math.max(1, Math.ceil((error.lockedUntil.getTime() - Date.now()) / 1000));
       return NextResponse.json({ error: 'Invalid email or password', lockedUntil: error.lockedUntil.toISOString() },
         { status: 429, headers: { 'Retry-After': String(retryAfter), 'Cache-Control': 'no-store' } });
     }
     if (error instanceof AuthError && error.status === 401) return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
+    reportAccountFailure('login', error);
     return NextResponse.json({ error: 'Sign-in is unavailable.' }, { status: 503 });
   }
 }

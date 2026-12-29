@@ -40,12 +40,19 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
   assert.match(delivered[0]!.code, /^\d{6}$/);
   const stored = await db.collection('email_verification_tokens').findOne({});
   assert.ok(!JSON.stringify(stored).includes(delivered[0]!.code));
-  await assert.rejects(auth.login({email, password: pass}), /Invalid email or password/);
+  for (const candidate of [email, 'unknown@example.test']) {
+    await assert.rejects(auth.login({email: candidate, password: 'wrong123'}),
+      (error: unknown) => error instanceof AuthError && error.status === 401 && error.message === 'Invalid email or password');
+  }
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await assert.rejects(auth.login({email, password: pass}),
+      (error: unknown) => error instanceof AuthError && error.status === 403);
+  }
   await auth.verify({ email, code: delivered[0]!.code });
   await assert.rejects(auth.verify({ email, code: delivered[0]!.code }), /Invalid or expired/);
   assert.equal(welcomed.length, 1);
   assert.equal(welcomed[0]!.email, email);
-  const user = await auth.login({ email, password: pass });
+  const user = await auth.login({ email: '  PERSON@EXAMPLE.TEST ', password: pass });
   assert.ok(await auth.session(user.id, user.tokenVersion));
 
   const parallel = await createAccountAuth(db, { ip: '192.0.2.44', userAgent: 'test-browser' },
@@ -197,6 +204,13 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
   await mailed.signup({ name: 'Mailer Test', email: mailedEmail, password: pass });
   const verificationCode = mailRequests[0]?.body.text.match(/\b\d{6}\b/)?.[0];
   assert.ok(verificationCode);
+  const pending = await POST(new NextRequest('http://localhost:3000/api/account/login', {
+    method: 'POST', headers: { origin: 'http://localhost:3000', 'content-type': 'application/json' },
+    body: JSON.stringify({ email: mailedEmail, password: pass }),
+  }));
+  assert.equal(pending.status, 403);
+  assert.equal(pending.headers.has('set-cookie'), false);
+  assert.deepEqual(await pending.json(), { error: 'verification_required' });
   await mailed.verify({ email: mailedEmail, code: verificationCode });
   await assert.rejects(mailed.verify({ email: mailedEmail, code: verificationCode }), /Invalid or expired/);
   assert.equal(mailRequests.filter((request) => request.body.subject === 'Welcome to GradReach').length, 1);

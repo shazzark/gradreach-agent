@@ -22,6 +22,7 @@ async function requestAction(
     if (error instanceof AuthError && error.status === 400) {
       return { message: action === 'signup'
         ? 'Check the name, email and password, then try again.'
+        : action === 'verify' ? 'The code is invalid or expired. Check it or request another code.'
         : 'The code or account details are invalid or expired.' };
     }
     if (!(error instanceof AuthError) || error.status >= 500) reportAccountFailure(action, error);
