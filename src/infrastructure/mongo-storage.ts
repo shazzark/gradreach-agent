@@ -1,6 +1,7 @@
 import { MongoClient } from 'mongodb';
 import { createHash } from 'node:crypto';
-import type { Collection, Db, Document } from 'mongodb';
+import { workspaceCollection, createWorkspaceIndexes, type RepositoryCollection as Collection } from './workspace-collection.ts';
+import type { Db, Document } from 'mongodb';
 import { parseApplicantProfile, type ApplicantProfile } from '../domain/applicant-profile.ts';
 import type { CandidateEvidenceTriage, OutreachAttempt, ProfessorCandidate, SchedulerControl } from '../domain/outreach-queue.ts';
 import { canonicalizeOpportunityIdentity, parseProgramRecord, type AssessmentOutcome, type ProgramAssessment, type ProgramRecord } from '../domain/program-assessment.ts';
@@ -835,21 +836,29 @@ export interface GradReachRepositories {
 
 /** Creates repositories without creating indexes as a side effect of application startup. */
 export function createRepositories(db: Db): GradReachRepositories {
+  return buildRepositories((name) => db.collection(name));
+}
+
+export function createUserRepositories(db: Db, userId: string): GradReachRepositories {
+  return buildRepositories((name) => workspaceCollection(db, name, userId));
+}
+
+function buildRepositories(collection: <T extends Document>(name: string) => Collection<T>): GradReachRepositories {
   return {
-    profiles: new ApplicantProfileRepository(db.collection<StoredProfile>('applicant_profiles')),
-    candidates: new ProfessorCandidateRepository(db.collection<StoredCandidate>('discovery_leads')),
-    evidenceTriage: new CandidateEvidenceTriageRepository(db.collection<StoredCandidateTriage>('lead_triage_recommendations')),
-    attempts: new OutreachAttemptRepository(db.collection<StoredAttempt>('outreach_attempts')),
-    opportunities: new OpportunityRepository(db.collection<StoredOpportunity>('opportunities')),
-    assessments: new ProgramAssessmentRepository(db.collection<StoredProgramAssessment>('program_assessments')),
-    schedulerControl: new SchedulerControlRepository(db.collection<StoredSchedulerControl>('outreach_control')),
-    schedulerHeartbeat: new SchedulerHeartbeatRepository(db.collection<StoredSchedulerHeartbeat>('scheduler_heartbeat')),
-    discoverySchedule: new AutomaticDiscoveryScheduleRepository(db.collection<StoredDiscoverySchedule>('discovery_schedule')),
-    discoveryRuns: new AutomaticDiscoveryRunRepository(db.collection<StoredDiscoveryRun>('discovery_job_runs')),
-    opportunityDiscoveryRuns: new OpportunityDiscoveryRunRepository(db.collection<StoredDiscoveryRun>('discovery_job_runs')),
-    discoveryChecks: new AutomaticDiscoveryEvidenceCheckRepository(db.collection<StoredDiscoveryCheck>('discovery_evidence_checks')),
-    savedLeadReprocessRuns: new SavedLeadReprocessRunRepository(db.collection<StoredSavedLeadReprocessRun>('saved_lead_reprocess_runs')),
-    confirmedProfessors: new ConfirmedProfessorRepository(db.collection<StoredConfirmedProfessor>('confirmed_professors')),
+    profiles: new ApplicantProfileRepository(collection<StoredProfile>('applicant_profiles')),
+    candidates: new ProfessorCandidateRepository(collection<StoredCandidate>('discovery_leads')),
+    evidenceTriage: new CandidateEvidenceTriageRepository(collection<StoredCandidateTriage>('lead_triage_recommendations')),
+    attempts: new OutreachAttemptRepository(collection<StoredAttempt>('outreach_attempts')),
+    opportunities: new OpportunityRepository(collection<StoredOpportunity>('opportunities')),
+    assessments: new ProgramAssessmentRepository(collection<StoredProgramAssessment>('program_assessments')),
+    schedulerControl: new SchedulerControlRepository(collection<StoredSchedulerControl>('outreach_control')),
+    schedulerHeartbeat: new SchedulerHeartbeatRepository(collection<StoredSchedulerHeartbeat>('scheduler_heartbeat')),
+    discoverySchedule: new AutomaticDiscoveryScheduleRepository(collection<StoredDiscoverySchedule>('discovery_schedule')),
+    discoveryRuns: new AutomaticDiscoveryRunRepository(collection<StoredDiscoveryRun>('discovery_job_runs')),
+    opportunityDiscoveryRuns: new OpportunityDiscoveryRunRepository(collection<StoredDiscoveryRun>('discovery_job_runs')),
+    discoveryChecks: new AutomaticDiscoveryEvidenceCheckRepository(collection<StoredDiscoveryCheck>('discovery_evidence_checks')),
+    savedLeadReprocessRuns: new SavedLeadReprocessRunRepository(collection<StoredSavedLeadReprocessRun>('saved_lead_reprocess_runs')),
+    confirmedProfessors: new ConfirmedProfessorRepository(collection<StoredConfirmedProfessor>('confirmed_professors')),
   };
 }
 
@@ -913,6 +922,28 @@ export async function connectMongoStorage(
     } catch {
       // Cleanup failures must not replace the connection error and its safe diagnostics.
     }
+    throw error;
+  }
+}
+
+// Web accounts never use the legacy CLI collections or shared Gmail worker.
+let workspaceIndexes: Promise<void> | undefined;
+export async function connectUserMongoStorage(userId: string): Promise<ConnectedMongoStorage> {
+  if (!userId?.trim()) throw new Error('Missing authenticated account');
+  const uri = process.env.MONGODB_URI;
+  if (!uri?.trim()) throw new Error('MONGODB_URI must be configured before using MongoDB storage');
+  const client = new MongoClient(uri);
+  try {
+    await client.connect();
+    const db = client.db(process.env.MONGODB_DATABASE || undefined);
+    workspaceIndexes ??= createWorkspaceIndexes(db).catch((error) => {
+      workspaceIndexes = undefined;
+      throw error;
+    });
+    await workspaceIndexes;
+    return { client, repositories: createUserRepositories(db, userId), close: () => client.close() };
+  } catch (error) {
+    await client.close();
     throw error;
   }
 }

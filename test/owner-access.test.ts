@@ -1,59 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { canStartGoogleSignIn, DEFAULT_WORKSPACE_PATH, GOOGLE_SIGN_IN_SCOPES, isAllowedGoogleSignIn, isOwnerSession, isPublicWebsitePath, isVerifiedGoogleOwner, safeWorkspaceReturnPath } from '../src/web/owner-access.ts';
+import { DEFAULT_WORKSPACE_PATH, isPublicWebsitePath, safeWorkspaceReturnPath } from '../src/web/owner-access.ts';
 import { safeOfficialSourceUrl } from '../src/web/safe-source-url.ts';
 
-const ownerEmail = 'owner@example.com';
-
-test('only a verified Google identity with the configured exact owner email is accepted', () => {
-  assert.equal(isVerifiedGoogleOwner({ email: ownerEmail, email_verified: true }, ownerEmail), true);
-  assert.equal(isVerifiedGoogleOwner({ email: 'other@example.com', email_verified: true }, ownerEmail), false);
-  assert.equal(isVerifiedGoogleOwner({ email: ownerEmail, email_verified: false }, ownerEmail), false);
-  assert.equal(isVerifiedGoogleOwner({ email: ownerEmail }, ownerEmail), false);
-  assert.equal(isAllowedGoogleSignIn('google', { email: ownerEmail, email_verified: true }, ownerEmail), true);
-  assert.equal(isAllowedGoogleSignIn('github', { email: ownerEmail, email_verified: true }, ownerEmail), false);
-  assert.equal(GOOGLE_SIGN_IN_SCOPES, 'openid email profile');
-  assert.doesNotMatch(GOOGLE_SIGN_IN_SCOPES, /gmail/i);
+test('only public account and Auth.js paths are accessible without a session', () => {
+  for (const path of ['/', '/login', '/signup', '/verify-email', '/forgot-password', '/reset-password', '/icon.svg', '/apple-icon', '/manifest.webmanifest', '/api/health', '/api/account/login', '/api/auth/callback/credentials']) {
+    assert.equal(isPublicWebsitePath(path), true, path);
+  }
+  for (const path of ['/workspace', '/leads', '/api/private-data', '/login/private', '/api/authentication', '/api/account/logout']) {
+    assert.equal(isPublicWebsitePath(path), false, path);
+  }
 });
 
-test('owner sessions fail closed when the configured owner email is missing or differs', () => {
-  const ownerSession = { user: { email: ownerEmail, isOwner: true } };
-  assert.equal(isOwnerSession(ownerSession, ownerEmail), true);
-  assert.equal(isOwnerSession({ user: { email: 'other@example.com', isOwner: true } }, ownerEmail), false);
-  assert.equal(isOwnerSession({ user: { email: ownerEmail, isOwner: false } }, ownerEmail), false);
-  assert.equal(isOwnerSession(ownerSession, undefined), false);
-  assert.equal(isOwnerSession(ownerSession, 'not-an-email'), false);
-});
-
-test('only the welcome, sign-in, and Auth.js endpoints are public', () => {
-  assert.equal(isPublicWebsitePath('/'), true);
-  assert.equal(isPublicWebsitePath('/sign-in'), true);
-  assert.equal(isPublicWebsitePath('/icon.svg'), true);
-  assert.equal(isPublicWebsitePath('/apple-icon'), true);
-  assert.equal(isPublicWebsitePath('/manifest.webmanifest'), true);
-  assert.equal(isPublicWebsitePath('/api/auth/callback/google'), true);
-  assert.equal(isPublicWebsitePath('/workspace'), false);
-  assert.equal(isPublicWebsitePath('/leads'), false);
-  assert.equal(isPublicWebsitePath('/api/private-data'), false);
-});
-
-test('sign-in return path preserves protected destinations without allowing external redirects', () => {
-  assert.equal(safeWorkspaceReturnPath('https://gradreach.example/leads?region=Korea'), '/leads?region=Korea');
+test('sign-in return paths stay local and reject auth endpoints and external redirects', () => {
   assert.equal(safeWorkspaceReturnPath('/programs?state=review'), '/programs?state=review');
-  assert.equal(safeWorkspaceReturnPath('https://attacker.example/steal'), '/steal');
-  assert.equal(safeWorkspaceReturnPath('//attacker.example/steal'), DEFAULT_WORKSPACE_PATH);
-  assert.equal(safeWorkspaceReturnPath('javascript:alert(1)'), DEFAULT_WORKSPACE_PATH);
-  assert.equal(safeWorkspaceReturnPath('/sign-in?callbackUrl=/leads'), DEFAULT_WORKSPACE_PATH);
-});
-
-test('Google sign-in is unavailable unless owner, provider credentials, and session secret exist', () => {
-  const complete = { ownerEmail, googleClientId: 'client-id', googleClientSecret: 'client-secret', authSecret: 'random-secret', trustHost: 'true' };
-  assert.equal(canStartGoogleSignIn(complete), true);
-  assert.equal(canStartGoogleSignIn({ ...complete, ownerEmail: undefined }), false);
-  assert.equal(canStartGoogleSignIn({ ...complete, googleClientId: undefined }), false);
-  assert.equal(canStartGoogleSignIn({ ...complete, googleClientSecret: undefined }), false);
-  assert.equal(canStartGoogleSignIn({ ...complete, authSecret: undefined }), false);
-  assert.equal(canStartGoogleSignIn({ ...complete, trustHost: undefined }), false);
+  for (const path of ['https://attacker.example/steal', '//attacker.example/steal', 'javascript:alert(1)', '/sign-in?callbackUrl=/leads', '/api/auth/signin']) {
+    assert.equal(safeWorkspaceReturnPath(path), DEFAULT_WORKSPACE_PATH, path);
+  }
 });
 
 test('source links remove query credentials and reject unsafe URL schemes', () => {

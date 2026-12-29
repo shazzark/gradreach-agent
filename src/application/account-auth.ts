@@ -1,0 +1,352 @@
+import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import { MongoServerError, type Db } from 'mongodb';
+import { z } from 'zod';
+
+export interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  role: 'user' | 'admin';
+  tokenVersion: number;
+}
+
+interface User extends SessionUser {
+  _id: string;
+  passwordHash: string;
+  emailVerifiedAt: Date | null;
+  failedLoginCount: number;
+  lockedUntil: Date | null;
+  lastLoginAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface Challenge {
+  _id: string;
+  userId: string;
+  nonce: string;
+  codeHash?: string;
+  tokenHash?: string;
+  expiresAt: Date;
+  attempts: number;
+  usedAt: Date | null;
+  createdAt: Date;
+}
+
+interface RateLimit {
+  _id: string;
+  failedCount: number;
+  lastFailureAt: Date;
+  lockedUntil: Date;
+}
+
+interface ResetTicket {
+  _id: string;
+  userId: string;
+  tokenVersion: number;
+  expiresAt: Date;
+  usedAt: Date | null;
+  createdAt: Date;
+}
+
+type Purpose = 'verify' | 'reset';
+type SendCode = (email: string, code: string, purpose: Purpose) => Promise<void>;
+type Action = 'signup' | 'verify_email' | 'login_success' | 'login_fail' | 'account_locked'
+  | 'password_reset_request' | 'password_reset_success' | 'logout';
+
+export class AuthError extends Error {
+  status: number;
+  lockedUntil: Date | undefined;
+  constructor(message: string, status = 400, lockedUntil?: Date) {
+    super(message);
+    this.status = status;
+    this.lockedUntil = lockedUntil;
+  }
+}
+
+const address = z.object({ email: z.string().trim().max(254).email().toLowerCase() });
+const password = z.string().min(8).max(72).regex(/\p{L}/u).regex(/\d/).refine((value) => !bcrypt.truncates(value));
+const registration = address.extend({ name: z.string().trim().min(1).max(100), password });
+const credentials = address.extend({ password: z.string().min(1).max(72).refine((value) => !bcrypt.truncates(value)) });
+const verification = address.extend({ code: z.string().regex(/^\d{6}$/) });
+const resetInput = z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/), password });
+const MINUTE = 60_000;
+// Keep username misses on the same bcrypt cost path as existing accounts.
+const DUMMY_HASH = '$2b$12$ECbMWHQvRlRqR0WwrSwxw.kihbfXTcLOHOJ6ldf9qwLBQxjED5MWe';
+const invalidLogin = () => new AuthError('Invalid email or password', 401);
+const invalidCode = () => new AuthError('Invalid or expired code');
+const mailFailure = () => new AuthError('Email delivery unavailable', 503);
+const duplicate = (error: unknown) => error instanceof MongoServerError && error.code === 11000;
+
+function mailer(): SendCode {
+  const key = process.env.RESEND_API_KEY;
+  const from = process.env.AUTH_MAIL_FROM;
+  if (!key || !from) {
+    if (process.env.NODE_ENV === 'production' || key || from) throw mailFailure();
+    return async (_email, code, purpose) => { console.info('[development] %s code: %s', purpose, code); };
+  }
+  return async (email, code, purpose) => {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
+      headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from, to: [email], subject: purpose === 'verify' ? 'Verify your GradReach email' : 'Reset your GradReach password',
+        text: 'Your GradReach code is ' + code + '. It expires in 15 minutes. Never share this code.',
+      }),
+    });
+    await response.body?.cancel();
+    if (!response.ok) throw mailFailure();
+  };
+}
+
+function publicUser({ id, name, email, role, tokenVersion }: User): SessionUser {
+  return { id, name, email, role, tokenVersion };
+}
+
+export async function createAccountAuth(
+  db: Db, context: { ip: string; userAgent: string }, sendCode?: SendCode, clock = () => new Date(),
+) {
+  if (!process.env.AUTH_SECRET || Buffer.byteLength(process.env.AUTH_SECRET, 'utf8') < 32) {
+    throw new AuthError('Authentication unavailable', 503);
+  }
+  const secret = process.env.AUTH_SECRET;
+  const digest = (...parts: string[]) => createHmac('sha256', secret).update(JSON.stringify(parts)).digest('hex');
+  const users = db.collection<User>('users');
+  const verifyCodes = db.collection<Challenge>('email_verification_tokens');
+  const resetCodes = db.collection<Challenge>('password_reset_tokens');
+  const resetTickets = db.collection<ResetTicket>('password_reset_tickets');
+  const limits = db.collection<RateLimit>('login_attempts');
+  const cooldowns = db.collection<{ _id: string; until: Date; nonce?: string }>('auth_cooldowns');
+  const auditLog = db.collection('auth_audit_logs');
+  await Promise.all([
+    users.createIndex({ email: 1 }, { unique: true }),
+    verifyCodes.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    resetCodes.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    resetTickets.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    // Retain the first tier long enough to escalate after the initial lock expires.
+    limits.createIndex({ lockedUntil: 1 }, { expireAfterSeconds: 3600 }),
+    cooldowns.createIndex({ until: 1 }, { expireAfterSeconds: 0 }),
+    auditLog.createIndex({ userId: 1, createdAt: -1 }),
+  ]);
+
+  async function audit(action: Action, email: string, userId?: string) {
+    await auditLog.insertOne({
+      action, ...(userId ? { userId } : {}), createdAt: clock(),
+      emailHash: digest('email', email), ipHash: digest('ip', context.ip), userAgentHash: digest('ua', context.userAgent),
+    });
+  }
+
+  // Unique _id makes concurrent claims for a cooldown mutually exclusive.
+  async function claim(key: string, duration: number) {
+    const now = clock();
+    try {
+      await cooldowns.updateOne({ _id: key, until: { $lte: now } },
+        { $set: { until: new Date(now.getTime() + duration) } }, { upsert: true });
+      return true;
+    } catch (error) {
+      if (duplicate(error)) return false;
+      throw error;
+    }
+  }
+
+  async function issue(user: User, purpose: Purpose, send: SendCode) {
+    const codes = purpose === 'verify' ? verifyCodes : resetCodes;
+    const now = clock();
+    const code = randomInt(1_000_000).toString().padStart(6, '0');
+    const nonce = randomUUID();
+    const hash = digest(purpose, user.id, nonce, code);
+    try {
+      await codes.updateOne({ _id: user.id, createdAt: { $lte: new Date(now.getTime() - MINUTE) } }, { $set: {
+        userId: user.id, nonce, createdAt: now, expiresAt: new Date(now.getTime() + 15 * MINUTE),
+        attempts: 0, usedAt: null, ...(purpose === 'verify' ? { codeHash: hash } : { tokenHash: hash }),
+      } }, { upsert: true });
+    } catch (error) {
+      if (duplicate(error)) return;
+      throw error;
+    }
+    try { await send(user.email, code, purpose); }
+    catch { throw mailFailure(); }
+  }
+
+  async function consume(email: string, code: string, purpose: Purpose) {
+    const user = await users.findOne({ email });
+    if (!user) throw invalidCode();
+    const codes = purpose === 'verify' ? verifyCodes : resetCodes;
+    const token = await codes.findOneAndUpdate(
+      { _id: user.id, usedAt: null, expiresAt: { $gt: clock() }, attempts: { $lt: 5 } },
+      { $inc: { attempts: 1 } }, { returnDocument: 'after' },
+    );
+    if (!token) throw invalidCode();
+    const expected = purpose === 'verify' ? token.codeHash : token.tokenHash;
+    const supplied = digest(purpose, user.id, token.nonce, code);
+    if (!expected || !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) throw invalidCode();
+    const consumed = await codes.updateOne(
+      { _id: user.id, nonce: token.nonce, usedAt: null, expiresAt: { $gt: clock() } }, { $set: { usedAt: clock() } },
+    );
+    if (consumed.modifiedCount !== 1) throw invalidCode();
+    return user;
+  }
+
+  async function requestCode(input: unknown, purpose: Purpose) {
+    const parsed = address.safeParse(input);
+    if (!parsed.success) return;
+    const { email } = parsed.data;
+    const send = sendCode ?? mailer();
+    // Apply separate limits to the address and network source. A combined
+    // IP/email key alone can be bypassed by varying either input.
+    if (!await claim(digest('request-email', purpose, email), MINUTE)) return;
+    if (!await claim(digest('request-ip', purpose, context.ip), MINUTE)) return;
+    const user = await users.findOne({ email });
+    if (purpose === 'reset') await audit('password_reset_request', email, user?.id);
+    if (!user || Boolean(user.emailVerifiedAt) !== (purpose === 'reset')) return;
+    try { await issue(user, purpose, send); }
+    catch (error) {
+      // Delivery failures must not disclose account existence.
+      if (!(error instanceof AuthError)) throw error;
+    }
+  }
+
+  return {
+    async signup(input: unknown) {
+      const parsed = registration.safeParse(input);
+      if (!parsed.success) throw new AuthError('Enter a name, valid email and password of 8–72 bytes including a letter and number');
+      const send = sendCode ?? mailer();
+      const { name, email, password } = parsed.data;
+      if (!await claim(digest('signup-email', email), MINUTE)) return;
+      if (!await claim(digest('signup-ip', context.ip), MINUTE)) return;
+      const passwordHash = await bcrypt.hash(password, 12);
+      const now = clock();
+      const id = randomUUID();
+      const user: User = {
+        id, _id: id, email, name, passwordHash, role: 'user', tokenVersion: 0, failedLoginCount: 0,
+        emailVerifiedAt: null, lockedUntil: null, lastLoginAt: null, createdAt: now, updatedAt: now,
+      };
+      try { await users.insertOne(user); }
+      catch (error) {
+        if (duplicate(error)) return;
+        throw error;
+      }
+      await audit('signup', email, id);
+      try { await issue(user, 'verify', send); }
+      catch (error) {
+        // A delivery failure must not distinguish a new address from an
+        // already registered address in the public signup response.
+        if (!(error instanceof AuthError)) throw error;
+      }
+    },
+
+    resend: (input: unknown) => requestCode(input, 'verify'),
+    forgot: (input: unknown) => requestCode(input, 'reset'),
+
+    async verify(input: unknown) {
+      const parsed = verification.safeParse(input);
+      if (!parsed.success) throw invalidCode();
+      const user = await consume(parsed.data.email, parsed.data.code, 'verify');
+      const now = clock();
+      await users.updateOne({ _id: user.id }, { $set: { emailVerifiedAt: now, updatedAt: now } });
+      await audit('verify_email', user.email, user.id);
+    },
+
+    async verifyReset(input: unknown) {
+      const parsed = verification.safeParse(input);
+      if (!parsed.success) throw invalidCode();
+      const user = await consume(parsed.data.email, parsed.data.code, 'reset');
+      const ticket = randomBytes(32).toString('base64url');
+      const createdAt = clock();
+      await resetTickets.insertOne({
+        _id: digest('reset-ticket', ticket), userId: user.id, tokenVersion: user.tokenVersion,
+        createdAt, expiresAt: new Date(createdAt.getTime() + 15 * MINUTE), usedAt: null,
+      });
+      return { ticket };
+    },
+
+    async reset(input: unknown) {
+      const parsed = resetInput.safeParse(input);
+      if (!parsed.success) throw invalidCode();
+      const ticket = await resetTickets.findOneAndUpdate(
+        { _id: digest('reset-ticket', parsed.data.ticket), usedAt: null, expiresAt: { $gt: clock() } },
+        { $set: { usedAt: clock() } }, { returnDocument: 'after' },
+      );
+      if (!ticket) throw invalidCode();
+      const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+      const result = await users.updateOne({ _id: ticket.userId, tokenVersion: ticket.tokenVersion }, {
+        $set: { passwordHash, updatedAt: clock(), failedLoginCount: 0, lockedUntil: null }, $inc: { tokenVersion: 1 },
+      });
+      if (result.modifiedCount !== 1) throw invalidCode();
+      const user = await users.findOne({ _id: ticket.userId });
+      if (!user) throw invalidCode();
+      await limits.deleteOne({ _id: digest('login', context.ip, user.email) });
+      await audit('password_reset_success', user.email, user.id);
+    },
+
+    async login(input: unknown) {
+      const parsed = credentials.safeParse(input);
+      if (!parsed.success) throw invalidLogin();
+      const { email, password } = parsed.data;
+      const key = digest('login', context.ip, email);
+      const now = clock();
+      const lockId = digest('login-inflight', context.ip, email);
+      const nonce = randomUUID();
+      try {
+        await cooldowns.updateOne({ _id: lockId, until: { $lte: now } }, {
+          $set: { until: new Date(now.getTime() + MINUTE), nonce },
+        }, { upsert: true });
+      } catch (error) {
+        if (duplicate(error)) throw new AuthError('Invalid email or password', 429, new Date(now.getTime() + 1000));
+        throw error;
+      }
+      try {
+      const existing = await limits.findOne({ _id: key });
+      if (existing && existing.lockedUntil > now) throw new AuthError('Invalid email or password', 429, existing.lockedUntil);
+      const user = await users.findOne({ email });
+      const matches = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
+      if (!matches || !user?.emailVerifiedAt) {
+        // Increment and set the lock together so simultaneous failures cannot lose a tier.
+        const failure = await limits.findOneAndUpdate({ _id: key }, [
+          { $set: { failedCount: { $add: [1, { $cond: [
+            { $gte: ['$lastFailureAt', new Date(now.getTime() - 60 * MINUTE)] },
+            { $cond: [{ $or: [{ $gte: ['$failedCount', 5] }, { $gt: ['$lastFailureAt', new Date(now.getTime() - 15 * MINUTE)] }] }, '$failedCount', 0] },
+            0,
+          ] }] }, lastFailureAt: now } },
+          { $set: { lockedUntil: { $switch: { branches: [
+            { case: { $gte: ['$failedCount', 8] }, then: new Date(now.getTime() + 60 * MINUTE) },
+            { case: { $eq: ['$failedCount', 5] }, then: new Date(now.getTime() + 15 * MINUTE) },
+          ], default: { $ifNull: ['$lockedUntil', now] } } } } },
+        ], { upsert: true, returnDocument: 'after' });
+        if (!failure) throw invalidLogin();
+        const locked = failure.lockedUntil > now;
+        if (user) await users.updateOne({ _id: user.id }, {
+          $set: { failedLoginCount: failure.failedCount, lockedUntil: locked ? failure.lockedUntil : null, updatedAt: now },
+        });
+        await audit('login_fail', email, user?.id);
+        if (locked) {
+          await audit('account_locked', email, user?.id);
+          throw new AuthError('Invalid email or password', 429, failure.lockedUntil);
+        }
+        throw invalidLogin();
+      }
+      const updated = await users.findOneAndUpdate({ _id: user.id, tokenVersion: user.tokenVersion }, {
+        $set: { lastLoginAt: now, updatedAt: now, failedLoginCount: 0, lockedUntil: null },
+      }, { returnDocument: 'after' });
+      if (!updated) throw invalidLogin();
+      await limits.deleteOne({ _id: key });
+      await audit('login_success', email, user.id);
+      return publicUser(updated);
+      } finally {
+        await cooldowns.deleteOne({ _id: lockId, nonce });
+      }
+    },
+
+    async session(id: string, tokenVersion: number) {
+      const user = await users.findOne({ _id: id, tokenVersion, emailVerifiedAt: { $ne: null } });
+      return user ? publicUser(user) : null;
+    },
+
+    async logout(id: string, tokenVersion: number) {
+      const user = await users.findOneAndUpdate({ _id: id, tokenVersion },
+        { $inc: { tokenVersion: 1 }, $set: { updatedAt: clock() } });
+      if (user) await audit('logout', user.email, id);
+    },
+  };
+}

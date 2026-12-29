@@ -5,17 +5,92 @@ import { runAutomaticDiscovery } from '../application/automatic-discovery.ts';
 import { OFFICIAL_HOSTS_BY_REGION } from '../config/official-host-allowlist.ts';
 import { fetchOfficialPage } from '../application/research-discovery.ts';
 import { BraveSearchProvider } from '../infrastructure/brave-search-provider.ts';
-import { connectMongoStorage } from '../infrastructure/mongo-storage.ts';
-import { publishJobProgress } from '../infrastructure/job-progress-bus.ts';
+import { MongoClient } from 'mongodb';
+import { connectUserMongoStorage } from '../infrastructure/mongo-storage.ts';
 import { pulseSchedulerHeartbeat } from './scheduler-heartbeat-pulse.ts';
 
 const POLL_INTERVAL_MS = 60_000;
 
-export async function runDiscoveryScheduler(connect: typeof connectMongoStorage = connectMongoStorage): Promise<void> {
-  // Deliberate gate retained by owner decision on 2026-11-20: the saved schedule defaults to enabled, but starting this
-  // worker is still the action that spends provider credit. See docs/phase-8-discovery-envelope.md before removing it.
+type UserStorage = Awaited<ReturnType<typeof connectUserMongoStorage>>;
+
+export interface DiscoverySchedulerDependencies {
+  listVerifiedUserIds(): AsyncIterable<string>;
+  connectUser(userId: string): Promise<UserStorage>;
+  discover: typeof runAutomaticDiscovery;
+}
+
+async function* listVerifiedUserIds(): AsyncIterable<string> {
+  const uri = process.env.MONGODB_URI;
+  if (!uri) throw new Error('MongoDB is not configured');
+  const client = new MongoClient(uri);
+  try {
+    await client.connect();
+    const users = client.db(process.env.MONGODB_DATABASE || undefined).collection<{ _id: string; emailVerifiedAt: Date }>('users');
+    const cursor = users.find({ emailVerifiedAt: { $type: 'date' } }, { projection: { _id: 1 } });
+    for await (const user of cursor) {
+      if (typeof user._id === 'string' && user._id.length > 0 && user._id.length <= 128) yield user._id;
+    }
+  } finally {
+    await client.close();
+  }
+}
+
+const dependencies: DiscoverySchedulerDependencies = {
+  listVerifiedUserIds,
+  connectUser: connectUserMongoStorage,
+  discover: runAutomaticDiscovery,
+};
+
+/** Execute one bounded user-by-user pass. A failed account never exposes details or stops others. */
+export async function runDiscoverySchedulerCycle(
+  overrides: Partial<DiscoverySchedulerDependencies> = {},
+  shouldStop: () => boolean = () => false,
+): Promise<{ processed: number; failed: number }> {
+  const deps = { ...dependencies, ...overrides };
+  let processed = 0;
+  let failed = 0;
+  for await (const userId of deps.listVerifiedUserIds()) {
+    if (shouldStop()) break;
+    let storage: UserStorage | undefined;
+    try {
+      storage = await deps.connectUser(userId);
+      await pulseSchedulerHeartbeat(storage.repositories.schedulerHeartbeat, 'discovery');
+      const profile = await storage.repositories.profiles.get('primary');
+      if (profile) {
+        const hosts = Object.fromEntries(Object.entries(OFFICIAL_HOSTS_BY_REGION).map(([country, entries]) => [country, [...entries]]));
+        await deps.discover({
+          repositories: {
+            candidates: storage.repositories.candidates,
+            profile: storage.repositories.profiles,
+            schedule: storage.repositories.discoverySchedule,
+            runs: storage.repositories.discoveryRuns,
+            checks: storage.repositories.discoveryChecks,
+            confirmedProfessors: storage.repositories.confirmedProfessors,
+          },
+          configuredCountries: profile.applicant.target.countries,
+          verifiedCountries: Object.keys(OFFICIAL_HOSTS_BY_REGION),
+          provider: new BraveSearchProvider(),
+          officialHostsByRegion: hosts,
+          countryCodesByRegion: COUNTRY_CODES,
+          fetchPage: (url, allowed, openWeb) => fetchOfficialPage(url, allowed, fetch, undefined, openWeb),
+          taskName: 'GradReach Discovery Worker',
+          workerId: `GradReach Discovery Worker:${process.pid}`,
+        });
+      }
+      processed += 1;
+    } catch {
+      failed += 1;
+      process.stderr.write('Automatic discovery failed for one account; check worker configuration.\n');
+    } finally {
+      try { await storage?.close(); } catch { /* Do not expose connection details. */ }
+    }
+  }
+  return { processed, failed };
+}
+
+export async function runDiscoveryScheduler(overrides: Partial<DiscoverySchedulerDependencies> = {}): Promise<void> {
   if (process.env.GRADREACH_DISCOVERY_SCHEDULER_ENABLED !== 'true') {
-    process.stdout.write('Automatic discovery is disabled. Set GRADREACH_DISCOVERY_SCHEDULER_ENABLED=true after configuring the owner schedule and worker deployment.\n');
+    process.stdout.write('Automatic discovery is disabled. Set GRADREACH_DISCOVERY_SCHEDULER_ENABLED=true after configuring worker deployment.\n');
     return;
   }
   let stop = false;
@@ -26,38 +101,10 @@ export async function runDiscoveryScheduler(connect: typeof connectMongoStorage 
   process.once('SIGTERM', stopScheduler);
   try {
     while (!stop) {
-      let storage: Awaited<ReturnType<typeof connectMongoStorage>> | undefined;
       try {
-        storage = await connect();
-        await pulseSchedulerHeartbeat(storage.repositories.schedulerHeartbeat, 'discovery');
-        const profile = await storage.repositories.profiles.get('primary');
-        if (profile) {
-          const hosts = Object.fromEntries(Object.entries(OFFICIAL_HOSTS_BY_REGION).map(([country, entries]) => [country, [...entries]]));
-          const result = await runAutomaticDiscovery({
-            repositories: {
-              candidates: storage.repositories.candidates,
-              profile: storage.repositories.profiles,
-              schedule: storage.repositories.discoverySchedule,
-              runs: storage.repositories.discoveryRuns,
-              checks: storage.repositories.discoveryChecks,
-              confirmedProfessors: storage.repositories.confirmedProfessors,
-            },
-            configuredCountries: profile.applicant.target.countries,
-            verifiedCountries: Object.keys(OFFICIAL_HOSTS_BY_REGION),
-            provider: new BraveSearchProvider(),
-            officialHostsByRegion: hosts,
-            countryCodesByRegion: COUNTRY_CODES,
-            fetchPage: (url, allowed, openWeb) => fetchOfficialPage(url, allowed, fetch, undefined, openWeb),
-            taskName: 'GradReach Discovery Worker',
-            workerId: `GradReach Discovery Worker:${process.pid}`,
-            onProgress: publishJobProgress,
-          });
-          if (result.state !== 'not_due' && result.state !== 'paused') process.stdout.write(`${JSON.stringify({ state: result.state, countries: 'countries' in result ? result.countries : undefined, country: 'country' in result ? result.country : undefined, targetingMode: 'targetingMode' in result ? result.targetingMode : undefined, countryOutcomes: 'countryOutcomes' in result ? result.countryOutcomes : undefined, counts: result.counts, failureCode: 'failureCode' in result ? result.failureCode : undefined })}\n`);
-        }
+        await runDiscoverySchedulerCycle(overrides, () => stop);
       } catch {
-        process.stderr.write('Automatic discovery worker cycle failed; check local configuration and MongoDB/provider availability.\n');
-      } finally {
-        try { await storage?.close(); } catch { /* Keep cycle diagnostics independent from shutdown errors. */ }
+        process.stderr.write('Automatic discovery worker cycle failed; check local configuration and MongoDB availability.\n');
       }
       if (!stop) await Promise.race([new Promise<void>((resolvePromise) => setTimeout(resolvePromise, POLL_INTERVAL_MS)), stopped]);
     }

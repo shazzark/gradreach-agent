@@ -8,7 +8,7 @@ import { fetchOfficialPage, extractOfficialPageExcerpt } from './research-discov
 import { safeFailureRecord } from '../infrastructure/sanitized-failure.ts';
 import type { SearchProvider } from '../infrastructure/brave-search-provider.ts';
 import { OPPORTUNITY_DISCOVERY_LIMITS, type OpportunityDiscoveryRun, type OpportunitySearchSource, type OpportunitySourceRun, type OpportunityStopReason } from '../domain/opportunity-discovery.ts';
-import { OFFICIAL_INSTITUTION_BY_REGION } from '../config/official-host-allowlist.ts';
+import { OFFICIAL_INSTITUTION_BY_HOST } from '../config/official-host-allowlist.ts';
 
 export interface OpportunityDiscoveryRepositories {
   opportunityDiscoveryRuns: {
@@ -103,13 +103,16 @@ function createRecord(input: {
   const excerpt = extractOfficialPageExcerpt(input.html, 1200);
   const title = pageTitle(input.html);
   if (!excerpt || !title) return undefined;
+  if (input.source === 'university' && !/\b(?:m\.?\s?sc\.?|master(?:'s|s)?\s+of\s+science)\b/i.test(`${title} ${excerpt}`)) return undefined;
   const type = opportunityTypeForSource(input.source);
   const factEvidence = sourceFacts(excerpt);
   const rootEvidence = evidence(input.sourceUrl, input.checkedAt, excerpt);
   const program: Record<string, unknown> = {
     id: `opportunity-${createHash('sha256').update(`${type}|${input.country}|${canonicalSourceForId(input.sourceUrl)}`).digest('hex').slice(0, 32)}`,
     type,
-    institution: input.source === 'university' ? (OFFICIAL_INSTITUTION_BY_REGION as Record<string, string>)[input.country] ?? input.organization : input.organization,
+    institution: input.source === 'university'
+      ? (OFFICIAL_INSTITUTION_BY_HOST as Record<string, string>)[new URL(input.sourceUrl).hostname.toLowerCase()] ?? 'Institution not established'
+      : input.organization,
     name: title,
     country: input.country,
     intake: '',

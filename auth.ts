@@ -1,42 +1,41 @@
 import NextAuth from 'next-auth';
-import Google from 'next-auth/providers/google';
-import { GOOGLE_SIGN_IN_SCOPES, isAllowedGoogleSignIn, isOwnerSession, isPublicWebsitePath, matchesConfiguredOwner, isVerifiedGoogleOwner } from './src/web/owner-access.ts';
-
-export { GOOGLE_SIGN_IN_SCOPES };
+import { withAccountAuth } from './src/web/account-service.ts';
+import { isPublicWebsitePath } from './src/web/owner-access.ts';
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...(process.env.AUTH_SECRET ? { secret: process.env.AUTH_SECRET } : {}),
   trustHost: process.env.AUTH_TRUST_HOST === 'true',
+  useSecureCookies: process.env.NODE_ENV === 'production' ||
+    (process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? '').startsWith('https://'),
   session: { strategy: 'jwt', maxAge: 8 * 60 * 60 },
-  pages: { signIn: '/sign-in' },
-  providers: [Google({ authorization: { params: { scope: GOOGLE_SIGN_IN_SCOPES } } })],
+  pages: { signIn: '/login' },
+  providers: [],
   callbacks: {
-    async signIn({ account, profile }) {
-      return isAllowedGoogleSignIn(account?.provider, profile, process.env.GRADREACH_OWNER_EMAIL);
-    },
-    async jwt({ token, account, profile }) {
-      if (account?.provider === 'google') {
-        token.ownerAllowed = isVerifiedGoogleOwner(profile, process.env.GRADREACH_OWNER_EMAIL);
+    async jwt({ token }) {
+      if (typeof token.accountId !== 'string' || typeof token.tokenVersion !== 'number') return null;
+      try {
+        const current = await withAccountAuth({ ip: 'session', userAgent: 'session' }, (service) =>
+          service.session(token.accountId as string, token.tokenVersion as number));
+        if (!current) return null;
+        token.name = current.name;
+        token.email = current.email;
+        token.role = current.role;
+        return token;
+      } catch {
+        return null;
       }
-      token.ownerAllowed = token.ownerAllowed === true
-        && matchesConfiguredOwner({ user: { email: token.email, isOwner: true } }, process.env.GRADREACH_OWNER_EMAIL);
-      return token;
     },
     async session({ session, token }) {
-      session.user = {
-        ...session.user,
-        isOwner: token.ownerAllowed === true
-          && matchesConfiguredOwner({ user: { email: token.email, isOwner: true } }, process.env.GRADREACH_OWNER_EMAIL),
-      };
+      if (!session.user || typeof token.accountId !== 'string' || typeof token.tokenVersion !== 'number') return session;
+      session.user.id = token.accountId;
+      session.user.tokenVersion = token.tokenVersion;
+      session.user.role = token.role === 'admin' ? 'admin' : 'user';
       return session;
     },
     authorized({ auth: session, request }) {
-      const pathname = request.nextUrl.pathname;
-      if (isPublicWebsitePath(pathname)) return true;
-      if (isOwnerSession(session, process.env.GRADREACH_OWNER_EMAIL)) return true;
-      if (pathname.startsWith('/api/')) {
-        return Response.json({ error: 'unauthorized' }, { status: 401, headers: { 'cache-control': 'no-store' } });
-      }
+      if (isPublicWebsitePath(request.nextUrl.pathname)) return true;
+      if (session?.user?.id) return true;
+      if (request.nextUrl.pathname.startsWith('/api/')) return Response.json({ error: 'unauthorized' }, { status: 401 });
       return false;
     },
   },

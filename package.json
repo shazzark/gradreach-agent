@@ -14,9 +14,9 @@
     "typecheck": "tsc --noEmit",
     "build:server": "tsc -p tsconfig.build.json",
     "build": "npm run typecheck && next build",
-    "dev": "node --experimental-strip-types src/interfaces/web-server.ts --dev",
-    "web": "node --experimental-strip-types src/interfaces/web-server.ts --dev",
-    "start": "npm run build:server && node dist/interfaces/web-server.js",
+    "dev": "next dev",
+    "web": "next dev",
+    "start": "next start",
     "ops:terminal-app": "npm run build:server && node dist/interfaces/terminal-app.js",
     "ops:db-reset": "npm run build:server && node dist/interfaces/reset-local-data.js",
     "ops:db-indexes": "npm run build:server && node dist/interfaces/create-indexes.js",
@@ -52,13 +52,13 @@
     "typescript": "^5.8.3"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "mongodb": "^7.7.0",
     "next": "^16.4.3",
     "next-auth": "^5.0.0-beta.32",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "socket.io": "^4.8.4",
-    "socket.io-client": "^4.8.4",
-    "undici": "^7.30.5"
+    "undici": "^7.30.5",
+    "zod": "^4.6.7"
   }
 }

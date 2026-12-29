@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { linkedMscProgramEvidence } from '../../../../../src/application/program-page-evidence.ts';
+import { LinkedMscPages } from '../../../../../src/web/linked-msc-pages.tsx';
 import { notFound } from 'next/navigation';
 import { acceptLeadAction, rejectLeadAction } from '../../../../actions.ts';
 import { candidatesFromRun, discoveryTimestamp, runLeadStatus, runRecordIds } from '../../../../../src/web/discovery-run-detail.ts';
@@ -74,6 +76,7 @@ export default async function DiscoveryRunPage({ params }: { params: Promise<{ r
         })}
         {!leads.length && !professors.length ? <p className={ui.panel}>No saved lead or professor links were recorded for this run.</p> : null}
       </div>
+      <div className="mt-6"><h3 className={ui.sectionTitle}>Linked MSc and application evidence</h3><LinkedMscPages pages={linkedMscProgramEvidence(leads)}/></div>
       <p className="text-sm text-muted">Program links above come from saved lead evidence. Review separately saved program records on <Link href="/programs">Programs</Link>.</p>
     </section>
   </main>;
