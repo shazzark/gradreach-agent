@@ -4,7 +4,7 @@ import { DEFAULT_WORKSPACE_PATH, isPublicWebsitePath, safeWorkspaceReturnPath } 
 import { safeOfficialSourceUrl } from '../src/web/safe-source-url.ts';
 
 test('only public account and Auth.js paths are accessible without a session', () => {
-  for (const path of ['/', '/login', '/signup', '/verify-email', '/forgot-password', '/reset-password', '/icon.svg', '/apple-icon', '/manifest.webmanifest', '/api/account/login', '/api/auth/callback/credentials']) {
+  for (const path of ['/', '/login', '/signup', '/verify-email', '/forgot-password', '/reset-password', '/icon.svg', '/apple-icon', '/manifest.webmanifest', '/api/health', '/api/account/login', '/api/auth/callback/credentials']) {
     assert.equal(isPublicWebsitePath(path), true, path);
   }
   for (const path of ['/workspace', '/leads', '/api/private-data', '/login/private', '/api/authentication', '/api/account/logout']) {

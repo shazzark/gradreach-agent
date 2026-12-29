@@ -27,6 +27,8 @@ npm run dev
 
 `npm run dev` and `npm start` use Next.js. Run `npm run build` before `npm start`. Configure the deployment's `PORT` and `HOSTNAME` as needed. The `ops:*` commands compile their own server entry points before running.
 
+For the web-only Fly.io configuration and deployment checklist, see [the Fly.io runbook](docs/deployment-fly.md). The deployment has not yet been verified against live services.
+
 `npm run test:mongodb` is opt-in. It writes and drops named test collections and must only target an isolated disposable `gradreach_test` database through `MONGODB_TEST_URI`. Never point it at personal or production data. Authentication and reset integration tests have separate opt-ins described in their test files.
 
 ## Configuration
