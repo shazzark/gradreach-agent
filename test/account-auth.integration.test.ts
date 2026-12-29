@@ -25,8 +25,10 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
   assert.deepEqual(await db.listCollections().toArray(), []);
   let now = new Date('2026-10-22T12:00:00.000Z');
   const delivered: Array<{email:string; code:string; purpose:string}> = [];
+  const welcomed: Array<{email:string; userId:string}> = [];
   const auth = await createAccountAuth(db, { ip: '192.0.2.1', userAgent: 'test-browser' },
-    async (email, code, purpose) => { delivered.push({ email, code, purpose }); }, () => now);
+    async (email, code, purpose) => { delivered.push({ email, code, purpose }); }, () => now,
+    async (email, userId) => { welcomed.push({ email, userId }); });
   const email = 'person@example.test';
   const pass = 'Strongpass123';
   const unavailableMail = await createAccountAuth(db, { ip: '192.0.2.9', userAgent: 'test-browser' },
@@ -40,6 +42,8 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
   await assert.rejects(auth.login({email, password: pass}), /Invalid email or password/);
   await auth.verify({ email, code: delivered[0]!.code });
   await assert.rejects(auth.verify({ email, code: delivered[0]!.code }), /Invalid or expired/);
+  assert.equal(welcomed.length, 1);
+  assert.equal(welcomed[0]!.email, email);
   const user = await auth.login({ email, password: pass });
   assert.ok(await auth.session(user.id, user.tokenVersion));
 
@@ -125,6 +129,8 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
     }
   });
   const { POST } = await import('../app/api/account/login/route.ts');
+  const { closeAccountClient } = await import('../src/web/account-service.ts');
+  t.after(closeAccountClient);
   function loginRequest(password: string, origin = 'http://localhost:3000') {
     return new NextRequest('http://localhost:3000/api/account/login', {
       method: 'POST', headers: { origin, 'content-type': 'application/json' },
