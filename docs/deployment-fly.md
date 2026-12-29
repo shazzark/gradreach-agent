@@ -57,6 +57,8 @@ node -e "fetch('http://127.0.0.1:3000/api/health').then(async r => { console.log
 
 Exit the SSH session when finished. Check Atlas networking, TLS, credentials and the selected database if the health endpoint returns 503. Health responses contain only a boolean and do not diagnose the underlying MongoDB failure.
 
+If startup logs say `tsc: not found` while running `npm run start`, check that the deployed image was built from the current `main` commit and that the machine has no stale command or entrypoint override. Older revisions compiled a custom server at startup; the current image starts Next.js directly without compiling on the machine, using the `PORT` environment variable. Inspect the machine configuration with `fly machine status <machine-id> --app <app-name>` and review any custom overrides before redeploying. Do not install development dependencies on the running machine as a workaround.
+
 ## Post-deployment smoke test
 
 1. Open `https://<app-name>.fly.dev` and request `https://<app-name>.fly.dev/api/health`; expect HTTP 200 and `{"ok":true}`.
