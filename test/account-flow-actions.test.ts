@@ -48,3 +48,44 @@ test('signup navigates to verification for generic success and keeps errors on t
   assert.match(invalid.message, /code is invalid or expired/);
   assert.doesNotMatch(invalid.message, /person@example/);
 });
+
+test('password recovery advances only with a verified ticket and matching passwords', async (t) => {
+  const globals = globalThis as typeof globalThis & { __accountFlowTestService?: Record<string, (data: Record<string, string>) => Promise<unknown>> };
+  t.after(() => { delete globals.__accountFlowTestService; });
+  const { forgotAction, resetVerifyAction, resetAction } = await import('../src/web/account-actions.ts');
+  const form = new FormData();
+  const initial = { message: '' };
+  let saves = 0;
+  globals.__accountFlowTestService = {
+    forgot: async () => {},
+    verifyReset: async ({ code }) => {
+      if (code !== '023456') throw new AuthError('invalid');
+      return { ticket: 'example-ticket' };
+    },
+    reset: async ({ ticket }) => {
+      if (ticket !== 'example-ticket') throw new AuthError('invalid');
+      saves++;
+    },
+  };
+  form.set('email', 'user@example.test');
+  const sent = await forgotAction(initial, form);
+  form.set('email', 'unknown@example.test');
+  assert.equal(sent.ok, true);
+  assert.deepEqual(await forgotAction(initial, form), sent);
+  form.set('email', 'user@example.test');
+  form.set('code', '000000');
+  assert.equal((await resetVerifyAction(initial, form)).ticket, undefined);
+  form.set('code', '023456');
+  const verified = await resetVerifyAction(initial, form);
+  assert.ok(verified.ticket);
+  form.set('password', 'Newpassword123');
+  form.set('confirmPassword', 'Newpassword123');
+  assert.ok(!(await resetAction(initial, form)).ok);
+  form.set('ticket', verified.ticket);
+  form.set('confirmPassword', 'Different123');
+  assert.match((await resetAction(initial, form)).message, /do not match/);
+  assert.equal(saves, 0);
+  form.set('confirmPassword', 'Newpassword123');
+  assert.equal((await resetAction(initial, form)).ok, true);
+  assert.equal(saves, 1);
+});

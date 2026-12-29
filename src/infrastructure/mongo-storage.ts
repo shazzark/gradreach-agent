@@ -817,7 +817,58 @@ export class SchedulerHeartbeatRepository {
   }
 }
 
+export interface JourneyItem {
+  id: string;
+  saved: boolean;
+  started: boolean;
+  done: string[];
+}
+
+export type JourneyOperation = 'save' | 'unsave' | 'start' | 'check' | 'uncheck';
+type StoredJourney = Omit<JourneyItem, 'id'> & { _id: string };
+
+// Keep applicant choices separate from official records, which can be replaced on review.
+export class JourneyRepository {
+  private readonly collection: Collection<StoredJourney>;
+  private readonly programs: OpportunityRepository;
+
+  constructor(collection: Collection<StoredJourney>, programs: OpportunityRepository) {
+    this.collection = collection;
+    this.programs = programs;
+  }
+
+  async list(): Promise<JourneyItem[]> {
+    const records = await this.collection.find({ $or: [{ saved: true }, { started: true }] }).toArray();
+    return records.map(({ _id: id, saved, started, done }) => ({ id, saved, started, done }));
+  }
+
+  async update(id: string, operation: JourneyOperation, task?: string): Promise<void> {
+    if (typeof id !== 'string' || !id.trim() || id.length > 512 || !await this.programs.get(id)) {
+      throw new Error('Opportunity unavailable');
+    }
+    if (operation === 'check' || operation === 'uncheck') {
+      if (typeof task !== 'string' || !['deadline', 'requirements', 'documents'].includes(task)) {
+        throw new Error('Invalid checklist task');
+      }
+      const result = await this.collection.updateOne({ _id: id, started: true },
+        operation === 'check' ? { $addToSet: { done: task } } : { $pull: { done: task } });
+      if (!result.matchedCount) throw new Error('Start the checklist first');
+      return;
+    }
+    if (operation === 'unsave') {
+      await this.collection.updateOne({ _id: id }, { $set: { saved: false } });
+      return;
+    }
+    if (operation !== 'save' && operation !== 'start') throw new Error('Invalid journey operation');
+    await this.collection.updateOne({ _id: id }, {
+      $set: operation === 'start' ? { saved: true, started: true } : { saved: true },
+      $setOnInsert: operation === 'start' ? { done: [] } : { done: [], started: false },
+    }, { upsert: true });
+  }
+}
+
 export interface GradReachRepositories {
+  journey: JourneyRepository;
   profiles: ApplicantProfileRepository;
   candidates: ProfessorCandidateRepository;
   evidenceTriage: CandidateEvidenceTriageRepository;
@@ -844,12 +895,14 @@ export function createUserRepositories(db: Db, userId: string): GradReachReposit
 }
 
 function buildRepositories(collection: <T extends Document>(name: string) => Collection<T>): GradReachRepositories {
+  const opportunities = new OpportunityRepository(collection<StoredOpportunity>('opportunities'));
   return {
     profiles: new ApplicantProfileRepository(collection<StoredProfile>('applicant_profiles')),
     candidates: new ProfessorCandidateRepository(collection<StoredCandidate>('discovery_leads')),
     evidenceTriage: new CandidateEvidenceTriageRepository(collection<StoredCandidateTriage>('lead_triage_recommendations')),
     attempts: new OutreachAttemptRepository(collection<StoredAttempt>('outreach_attempts')),
-    opportunities: new OpportunityRepository(collection<StoredOpportunity>('opportunities')),
+    opportunities,
+    journey: new JourneyRepository(collection<StoredJourney>('journey'), opportunities),
     assessments: new ProgramAssessmentRepository(collection<StoredProgramAssessment>('program_assessments')),
     schedulerControl: new SchedulerControlRepository(collection<StoredSchedulerControl>('outreach_control')),
     schedulerHeartbeat: new SchedulerHeartbeatRepository(collection<StoredSchedulerHeartbeat>('scheduler_heartbeat')),

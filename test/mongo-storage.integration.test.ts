@@ -25,7 +25,7 @@ const mongoUri = getEnabledMongoTestUri({
 });
 const examplePath = new URL('../private.profile.example.json', import.meta.url);
 const testCollections = [
-  'workspace_applicant_profiles', 'workspace_discovery_leads', 'workspace_opportunities', 'workspace_discovery_schedule',
+  'workspace_applicant_profiles', 'workspace_discovery_leads', 'workspace_opportunities', 'workspace_journey', 'workspace_discovery_schedule',
   'workspace_discovery_job_runs', 'workspace_discovery_evidence_checks', 'workspace_confirmed_professors', 'workspace_outreach_control', 'workspace_scheduler_heartbeat', 'workspace_outreach_attempts',
   'workspace_lead_triage_recommendations', 'workspace_program_assessments', 'workspace_saved_lead_reprocess_runs',
   'applicant_profiles', 'professor_candidates', 'candidate_evidence_triage', 'discovery_leads', 'lead_triage_recommendations', 'programs', 'opportunities', 'program_assessments', 'outreach_control', 'outreach_attempts',
@@ -154,7 +154,19 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     assert.equal((await alice.candidates.list()).length, 1);
     await alice.opportunities.save(sampleProgram);
     assert.equal(await bob.opportunities.findDuplicate(sampleProgram), undefined);
+    const programId = sampleProgram.id;
+    await assert.rejects(bob.journey.update(programId, 'save'), /unavailable/);
     await bob.opportunities.save(sampleProgram);
+    await alice.journey.update(programId, 'save');
+    assert.deepEqual(await alice.journey.list(), [{ id: programId, saved: true, started: false, done: [] }]);
+    await assert.rejects(alice.journey.update(programId, 'check', 'deadline'), /Start the checklist/);
+    await alice.journey.update(programId, 'start');
+    await assert.rejects(alice.journey.update(programId, 'check', 'invalid'), /Invalid checklist task/);
+    await Promise.all(['deadline', 'deadline', 'documents'].map(task => alice.journey.update(programId, 'check', task)));
+    await alice.journey.update(programId, 'uncheck', 'documents');
+    await alice.journey.update(programId, 'unsave');
+    assert.deepEqual(await alice.journey.list(), [{ id: programId, saved: false, started: true, done: ['deadline'] }]);
+    assert.deepEqual(await bob.journey.list(), []);
     assert.equal((await alice.opportunities.findDuplicate(sampleProgram))?.id, sampleProgram.id);
     assert.equal(await alice.discoverySchedule.acquireManualSearch('same'), true);
     assert.equal(await bob.discoverySchedule.acquireManualSearch('same'), true);

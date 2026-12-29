@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { startTransition, useActionState, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  forgotAction, resendAction, resetAction, resetVerifyAction, signupAction, verifyAction,
+  resendAction, signupAction, verifyAction,
 } from './account-actions.ts';
+import { PasswordRecovery } from './password-recovery.tsx';
 import { ui } from './ui-classes.ts';
 
 type FormKind = 'signup' | 'login' | 'verify' | 'forgot' | 'reset';
@@ -70,37 +71,6 @@ function LoginForm() {
     <label className={ui.formLabel}>Password<input className={ui.input} name="password" type="password" autoComplete="current-password" maxLength={72} required/></label>
     {message && <p className={ui.warning} role="alert">{message}</p>}
     <button type="submit" className={ui.primaryButton} disabled={pending}>{pending ? 'Please wait…' : 'Sign in'}</button>
-  </form>;
-}
-
-function ResetPasswordForm({ ticket }: { ticket: string }) {
-  const [state, dispatch, pending] = useActionState(resetAction, initial);
-  function submit(form: FormData) {
-    form.set('ticket', ticket);
-    dispatch(form);
-  }
-  return <form action={submit} className="grid gap-4">
-    <label className={ui.formLabel}>New password
-      <input className={ui.input} name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} required/>
-      <span className="text-xs font-normal text-muted">Use 8–72 characters, including at least one letter and one number.</span>
-    </label>
-    {state.message && <p className={ui.note} role="status" aria-live="polite">{state.message}</p>}
-    <button type="submit" className={ui.primaryButton} disabled={pending}>{pending ? 'Please wait…' : 'Set new password'}</button>
-  </form>;
-}
-
-function ResetForm() {
-  const [state, dispatch, pending] = useActionState(resetVerifyAction, initial as { message: string; ticket?: string });
-  if (state.ticket) return <ResetPasswordForm ticket={state.ticket}/>;
-  return <form action={dispatch} className="grid gap-4">
-    <label className={ui.formLabel}>Email address
-      <input className={ui.input} type="email" name="email" autoComplete="email" maxLength={254} required/>
-    </label>
-    <label className={ui.formLabel}>Six-digit code
-      <input className={ui.input} name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} required/>
-    </label>
-    {state.message && <p className={ui.note} role="status" aria-live="polite">{state.message}</p>}
-    <button type="submit" className={ui.primaryButton} disabled={pending}>{pending ? 'Please wait…' : 'Verify reset code'}</button>
   </form>;
 }
 
@@ -170,15 +140,14 @@ function VerificationForm() {
 
 function AccountForm({ kind }: { kind: FormKind }) {
   if (kind === 'login') return <LoginForm/>;
-  if (kind === 'reset') return <ResetForm/>;
+  if (kind === 'forgot' || kind === 'reset') return <PasswordRecovery direct={kind === 'reset'}/>;
   if (kind === 'verify') return <VerificationForm/>;
-  return <AccountActionForm kind={kind}/>;
+  return <SignupForm/>;
 }
 
-function AccountActionForm({ kind }: { kind: 'signup' | 'forgot' }) {
+function SignupForm() {
   const router = useRouter();
-  const action = kind === 'signup' ? signupAction : forgotAction;
-  const [state, dispatch, pending] = useActionState(action, initial);
+  const [state, dispatch, pending] = useActionState(signupAction, initial);
   const [email, setEmail] = useState('');
   useEffect(() => {
     if (state.next === 'verify' && state.email) {
@@ -186,22 +155,20 @@ function AccountActionForm({ kind }: { kind: 'signup' | 'forgot' }) {
       router.push('/verify-email');
     }
   }, [state.next, state.email, router]);
-  const password = kind === 'signup';
-  const label = password ? 'Create account' : 'Send reset code';
 
   return <form action={dispatch} className="grid gap-4">
-    {kind === 'signup' && <label className={ui.formLabel}>Name
+    <label className={ui.formLabel}>Name
       <input className={ui.input} type="text" name="name" autoComplete="name" maxLength={100} required/>
-    </label>}
+    </label>
     <label className={ui.formLabel}>Email address
       <input className={ui.input} type="email" name="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} required/>
     </label>
-    {password && <label className={ui.formLabel}>Password
+    <label className={ui.formLabel}>Password
       <input className={ui.input} name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} required/>
       <span className="text-xs font-normal text-muted">Use 8–72 characters, including at least one letter and one number.</span>
-    </label>}
+    </label>
     {state.message && <p className={ui.note} role="status" aria-live="polite">{state.message}</p>}
-    <button type="submit" className={ui.primaryButton} disabled={pending}>{pending ? 'Please wait…' : label}</button>
+    <button type="submit" className={ui.primaryButton} disabled={pending}>{pending ? 'Please wait…' : 'Create account'}</button>
   </form>;
 }
 
@@ -219,13 +186,12 @@ export function AccountPage({ kind }: { kind: keyof typeof pages }) {
     <Link className={ui.brand} href="/">GradReach</Link>
     <section className={`${ui.panel} mt-6 p-6 sm:p-9`}>
       <h1 className="mb-2 font-display text-3xl font-bold tracking-tight text-ink">{page.title}</h1>
-      <p className="mb-6 text-sm leading-6 text-muted">{page.description}</p>
+      {kind !== 'forgot' && kind !== 'reset' && <p className="mb-6 text-sm leading-6 text-muted">{page.description}</p>}
       <AccountForm kind={kind}/>
       <nav aria-label="Account links" className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm">
         {kind !== 'login' && <Link className="font-semibold text-green underline" href="/login">Sign in</Link>}
         {kind !== 'signup' && <Link className="font-semibold text-green underline" href="/signup">Create account</Link>}
         {kind === 'login' && <Link className="font-semibold text-green underline" href="/forgot-password">Forgot password?</Link>}
-        {kind === 'forgot' && <Link className="font-semibold text-green underline" href="/reset-password">Enter reset code</Link>}
         {kind === 'signup' && <Link className="font-semibold text-green underline" href="/verify-email">Verify email</Link>}
         {kind === 'login' && <Link className="font-semibold text-green underline" href="/verify-email">Verify email</Link>}
       </nav>

@@ -216,9 +216,12 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
   assert.equal(mailRequests.filter((request) => request.body.subject === 'Welcome to GradReach').length, 1);
   assert.match(mailRequests[1]?.key ?? '', /^gradreach-welcome\//);
   await mailed.forgot({ email: mailedEmail });
+  await mailed.forgot({ email: mailedEmail });
+  assert.equal(mailRequests.length, 3, 'repeat reset requests must respect the cooldown');
   const resetCode = mailRequests[2]?.body.text.match(/\b\d{6}\b/)?.[0];
   assert.ok(resetCode);
   const resetTicket = await mailed.verifyReset({ email: mailedEmail, code: resetCode });
+  await assert.rejects(mailed.reset({ ticket: resetTicket.ticket, password: 'short' }), /Invalid or expired/);
   await mailed.reset({ ticket: resetTicket.ticket, password: 'Newpassword123' });
   assert.ok(await mailed.login({ email: mailedEmail, password: 'Newpassword123' }));
 
