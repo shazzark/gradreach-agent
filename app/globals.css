@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-display: Manrope, ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
   --font-mono: "DM Mono", ui-monospace, SFMono-Regular, monospace;
   --color-ink: #182522;
-  --color-muted: #65736d;
+  --color-muted: #55655f;
   --color-paper: #f4f6f3;
   --color-surface: #ffffff;
   --color-line: #e1e7e2;
@@ -33,6 +33,6 @@
   }
   a { text-underline-offset: 3px; }
   button, input, select, textarea { font: inherit; }
-  :focus-visible { outline: 3px solid #c98c2e; outline-offset: 2px; }
+  :focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 6px #0d4939; }
   ::selection { background: #cde3d5; color: #182522; }
 }

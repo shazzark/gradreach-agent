@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'GradReach · Research workspace',
     short_name: 'GradReach',
-    description: 'Evidence-led graduate research in a private owner workspace.',
+    description: 'Find MSc programs, professors and funding. Track your applications privately.',
     start_url: '/',
     display: 'standalone',
     background_color: '#f3f4ee',
