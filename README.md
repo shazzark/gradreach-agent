@@ -4,6 +4,8 @@ GradReach helps applicants research MSc opportunities, professors, and funding u
 
 ## Current development state
 
+See the [current phase inventory and proposed Socket.IO and Gemini roadmap](docs/realtime-and-ai-roadmap.md) before starting new work.
+
 The application is being converted from a single-owner prototype to an account-based service. The current code provides registration, email verification, password login and recovery, revocable sessions, and separate MongoDB workspace records for each account. The public site uses standard Next.js startup and the confirmed-professor page reads MongoDB records.
 
 This conversion is in progress. It has not been verified as a production deployment. Manual discovery supports professor leads, MSc programs, scholarships and graduate schemes. It preserves explicit application instructions from short official excerpts when available. Check the source for full application requirements. See the [post-PR #21 workflow audit](docs/spec-gap-audit.md) for remaining gaps and outdated guidance.
