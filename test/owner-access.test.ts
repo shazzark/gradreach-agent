@@ -24,3 +24,13 @@ test('source links remove query credentials and reject unsafe URL schemes', () =
   assert.equal(safeOfficialSourceUrl('https://user:password@university.example/profile'), undefined);
   assert.equal(safeOfficialSourceUrl('javascript:alert(1)'), undefined);
 });
+
+test('login returns to same-origin private destinations and excludes unrelated or malformed targets', () => {
+  const origin = 'https://gradreach.example';
+  assert.equal(safeWorkspaceReturnPath(origin + '/workspace?view=saved', origin), '/workspace?view=saved');
+  assert.equal(safeWorkspaceReturnPath(origin + '/discovery/runs/example', origin), '/discovery/runs/example');
+  for (const value of ['https://gradreach.example.evil.example/programs', '/recovery/error', '/api/health',
+    '/workspace/..//attacker.example', '//gradreach.example/programs', '/workspace\\evil', 'javascript:alert(1)']) {
+    assert.equal(safeWorkspaceReturnPath(value, origin), '/workspace');
+  }
+});

@@ -1,5 +1,6 @@
 export type OpportunitySearchSource = 'university' | 'scholarship' | 'company';
 export type OpportunityStopReason =
+  | 'budget_exhausted'
   | 'no_verified_host'
   | 'missing_configuration'
   | 'missing_research_interests'
@@ -42,7 +43,7 @@ export const OPPORTUNITY_DISCOVERY_LIMITS = { countriesPerRun: 5, sourcesPerCoun
 
 const SOURCE_VALUES: readonly OpportunitySearchSource[] = ['university', 'scholarship', 'company'];
 const STOP_VALUES: readonly OpportunityStopReason[] = [
-  'no_verified_host', 'missing_configuration', 'missing_research_interests', 'provider_failure', 'no_results',
+  'budget_exhausted', 'no_verified_host', 'missing_configuration', 'missing_research_interests', 'provider_failure', 'no_results',
   'unverified_result_host', 'page_fetch_failed', 'page_fetch_budget', 'country_not_confirmed', 'no_interest_match',
   'invalid_official_record', 'duplicate_source', 'duplicate_identity', 'saved',
 ];

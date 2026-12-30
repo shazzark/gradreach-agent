@@ -30,6 +30,7 @@ export interface ProgramRecord {
   eligibilityStatus?: AssessmentOutcome;
   reviewStatus?: OpportunityReviewStatus;
   reviewedAt?: string;
+  applicationInstructions?: { summary: string; evidence: OfficialEvidence };
   fundingDetails?: { summary: string; evidence: OfficialEvidence };
   compensation?: { summary: string; evidence: OfficialEvidence };
   eligibility?: { summary: string; evidence: OfficialEvidence };
@@ -169,7 +170,7 @@ export function parseProgramRecord(value: unknown, options: { allowUnreviewedEvi
     result.lastCheckedAt = checked;
   } else if (result.sourceEvidence) result.lastCheckedAt = result.sourceEvidence.checkedAt;
   result.reviewStatus = 'pending';
-  for (const field of ['fundingDetails', 'compensation'] as const) if (input[field] !== undefined) {
+  for (const field of ['fundingDetails', 'compensation', 'applicationInstructions'] as const) if (input[field] !== undefined) {
     const detail = objectValue(input[field], `program.${field}`);
     result[field] = { summary: nonEmptyText(detail.summary, `program.${field}.summary`), evidence: parseFactEvidence(detail.evidence, `program.${field}.evidence`) };
   }

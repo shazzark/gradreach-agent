@@ -7,6 +7,7 @@ import {
   resendAction, signupAction, verifyAction,
 } from './account-actions.ts';
 import { PasswordRecovery } from './password-recovery.tsx';
+import { accountDestination, safeWorkspaceReturnPath } from './owner-access.ts';
 import { loginFailure, recovery, type RecoveryState } from './recovery.ts';
 import { ui } from './ui-classes.ts';
 
@@ -22,6 +23,10 @@ function rememberEmail(email: string, justRequested: boolean) {
     sessionStorage.setItem(verificationEmail, email);
     if (justRequested) sessionStorage.setItem(resendDeadline, String(Date.now() + 60_000));
   } catch { /* Manual email entry remains available. */ }
+}
+
+function returnAfterLogin() {
+  return safeWorkspaceReturnPath(new URLSearchParams(window.location.search).get('callbackUrl'), window.location.origin);
 }
 
 function LoginForm() {
@@ -51,13 +56,13 @@ function LoginForm() {
         body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
       });
       if (response.ok) {
-        router.push('/workspace');
+        router.replace(returnAfterLogin());
         router.refresh();
         return;
       }
       if (response.status === 403 && (await response.json()).error === 'verification_required') {
         rememberEmail(String(form.get('email')).trim(), false);
-        router.push('/verify-email');
+        router.push(accountDestination('/verify-email', returnAfterLogin()));
         return;
       }
       const state = loginFailure(response.status);
@@ -74,7 +79,7 @@ function LoginForm() {
     <label className={ui.formLabel}>Password<input className={ui.input} name="password" type="password" autoComplete="current-password" maxLength={72} required/></label>
     {failure && <div role="alert" className={ui.warning}>
       <strong>{recovery[failure][1]}</strong> {recovery[failure][2]}{' '}
-      <Link className="underline" href={`/recovery/${failure}`}>Recovery options</Link>
+      <Link className="underline" href={`/recovery/${failure}?from=login`}>Recovery options</Link>
     </div>}
     {message && <p className={message.startsWith('Email verified') ? ui.note : ui.warning} role="status">{message}</p>}
     <button type="submit" className={ui.primaryButton} disabled={pending}>{pending ? 'Please wait…' : 'Sign in'}</button>
@@ -108,7 +113,7 @@ function VerificationForm() {
       sessionStorage.removeItem(resendDeadline);
       sessionStorage.setItem('gradreach-email-verified', 'true');
     } catch { /* Sign-in does not depend on storage. */ }
-    router.replace('/login');
+    router.replace(accountDestination('/login', returnAfterLogin()));
   }, [state.next, router]);
 
   function requestAnother(form: HTMLFormElement) {

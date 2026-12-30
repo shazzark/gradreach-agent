@@ -264,7 +264,7 @@ export class OpportunityDiscoveryRunRepository {
     const current = await this.collection.findOne({ _id: runId, 'run.system': 'opportunity', 'run.state': 'running' }, { projection: { run: 1 } });
     if (!current) return;
     const run = sanitizeOpportunityDiscoveryRun(current.run as OpportunityDiscoveryRun);
-    const updated = sanitizeOpportunityDiscoveryRun({ ...run, sources: [...run.sources.filter((item) => item.country !== source.country || item.source !== source.source), source] });
+    const updated = sanitizeOpportunityDiscoveryRun({ ...run, sources: [...run.sources.filter((item) => item.country !== source.country || item.source !== source.source || item.hosts.join(',') !== source.hosts.join(',')), source] });
     await this.collection.updateOne({ _id: runId, 'run.system': 'opportunity', 'run.state': 'running' }, { $set: { 'run.sources': updated.sources, updatedAt: new Date() } });
   }
   async finish(run: OpportunityDiscoveryRun): Promise<boolean> {
@@ -824,7 +824,7 @@ export interface JourneyItem {
   done: string[];
 }
 
-export type JourneyOperation = 'save' | 'unsave' | 'start' | 'check' | 'uncheck';
+export type JourneyOperation = 'save' | 'unsave' | 'pause' | 'start' | 'check' | 'uncheck';
 type StoredJourney = Omit<JourneyItem, 'id'> & { _id: string };
 
 // Keep applicant choices separate from official records, which can be replaced on review.
@@ -843,11 +843,19 @@ export class JourneyRepository {
   }
 
   async update(id: string, operation: JourneyOperation, task?: string): Promise<void> {
-    if (typeof id !== 'string' || !id.trim() || id.length > 512 || !await this.programs.get(id)) {
+    if (typeof id !== 'string' || !id.trim() || id.length > 512) {
       throw new Error('Opportunity unavailable');
     }
+    const record = await this.programs.get(id);
+    if (!record || (record.reviewStatus === 'rejected' && operation !== 'unsave' && operation !== 'pause')) {
+      throw new Error('Opportunity unavailable');
+    }
+    if (operation === 'pause') {
+      await this.collection.updateOne({ _id: id, started: true }, { $set: { started: false, saved: true } });
+      return;
+    }
     if (operation === 'check' || operation === 'uncheck') {
-      if (typeof task !== 'string' || !['deadline', 'requirements', 'documents'].includes(task)) {
+      if (typeof task !== 'string' || !['deadline', 'requirements', 'documents', 'apply'].includes(task)) {
         throw new Error('Invalid checklist task');
       }
       const result = await this.collection.updateOne({ _id: id, started: true },

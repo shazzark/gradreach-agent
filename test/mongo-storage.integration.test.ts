@@ -1,3 +1,6 @@
+import { loadMatchFeed } from '../src/web/journey-model.ts';
+import { saveApplicantProfile } from '../src/web/owner-workflows.ts';
+import { readProfilePreferenceList } from '../src/application/profile-preferences.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -5,6 +8,8 @@ import '../src/infrastructure/local-env.ts';
 import { createWorkspaceIndexes, workspaceCollection } from '../src/infrastructure/workspace-collection.ts';
 import { MongoClient } from 'mongodb';
 import type { Db, Document } from 'mongodb';
+import { runOpportunityDiscovery } from '../src/application/opportunity-discovery.ts';
+import { reviewProgramOpportunity } from '../src/web/owner-workflows.ts';
 import { parseApplicantProfile } from '../src/domain/applicant-profile.ts';
 import { createPhase2Indexes, createPhase4Indexes, createUserRepositories, createRepositories } from '../src/infrastructure/mongo-storage.ts';
 import { migrateDiscoveryCollections } from '../src/infrastructure/discovery-collection-migration.ts';
@@ -140,6 +145,17 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     await assert.rejects(aliceCollection.findOne({ $or: 'not-an-array' } as never), /Invalid workspace filter/);
     const alice = createUserRepositories(db, 'alice');
     const bob = createUserRepositories(db, 'bob');
+    const preferences = new FormData();
+    preferences.append('targetCountry', 'japan');
+    preferences.append('targetCountry', 'Holy See');
+    preferences.append('researchInterest', 'Distributed systems');
+    const edited = structuredClone(profile);
+    edited.applicant.target.countries = readProfilePreferenceList(preferences, 'targetCountry', 'countries');
+    edited.applicant.target.researchInterests = readProfilePreferenceList(preferences, 'researchInterest', 'researchInterests');
+    await saveApplicantProfile({ repositories: alice, edited });
+    const restored = await createUserRepositories(db, 'alice').profiles.get('primary');
+    assert.deepEqual(restored?.applicant.target.countries, ['Japan', 'Holy See']);
+    assert.deepEqual(restored?.applicant.target.researchInterests, ['Distributed systems']);
     await alice.profiles.save('primary', profile);
     assert.equal(await bob.profiles.get('primary'), undefined);
     assert.equal(await repositories.profiles.get('primary'), undefined);
@@ -166,6 +182,16 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     await alice.journey.update(programId, 'uncheck', 'documents');
     await alice.journey.update(programId, 'unsave');
     assert.deepEqual(await alice.journey.list(), [{ id: programId, saved: false, started: true, done: ['deadline'] }]);
+    await alice.journey.update(programId, 'check', 'apply');
+    await alice.journey.update(programId, 'pause');
+    const reopened = createUserRepositories(db, 'alice');
+    const feed = await loadMatchFeed(reopened);
+    assert.equal(feed.items[0]?.id, programId);
+    assert.deepEqual(feed.progress, [{ id: programId, saved: true, started: false, done: ['deadline', 'apply'] }]);
+    await reopened.journey.update(programId, 'start');
+    assert.deepEqual((await reopened.journey.list())[0]?.done, ['deadline', 'apply']);
+    await bob.opportunities.setReviewStatus(programId, 'rejected', new Date().toISOString(), 'unclear');
+    await assert.rejects(bob.journey.update(programId, 'start'), /unavailable/);
     assert.deepEqual(await bob.journey.list(), []);
     assert.equal((await alice.opportunities.findDuplicate(sampleProgram))?.id, sampleProgram.id);
     assert.equal(await alice.discoverySchedule.acquireManualSearch('same'), true);
@@ -340,6 +366,28 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     const opportunityRunJson = JSON.stringify(savedOpportunityRun);
     assert.equal(opportunityRunJson.includes('private query'), false);
     assert.equal(opportunityRunJson.includes('secret token'), false);
+
+    stage = 'account_program_discovery_and_review';
+    const account = createUserRepositories(db, 'program-workflow');
+    const programPreferences = structuredClone(profile);
+    programPreferences.applicant.target.countries = ['Belgium'];
+    programPreferences.applicant.target.researchInterests = ['distributed systems'];
+    await account.profiles.save('primary', programPreferences);
+    const discovered = await runOpportunityDiscovery({
+      repositories: account, profile: programPreferences, country: 'Belgium', requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      now: () => new Date('2027-01-10T09:00:00Z'),
+      provider: { async search() { return [{ title: 'Search title', excerpt: '', url: 'https://www.ugent.be/msc' }]; } },
+      fetchPage: async url => ({ url, html: '<h1>MSc Computing</h1><p>Study distributed systems. Apply online using the graduate portal.</p>' }),
+    });
+    assert.equal(discovered.counts.saved, 1);
+    assert.equal((await account.opportunityDiscoveryRuns.list())[0]?.sources.length, 4);
+    const opportunity = (await account.opportunities.list())[0]!;
+    assert.equal(opportunity.applicationInstructions?.evidence.verification, 'unreviewed');
+    assert.equal(await bob.opportunities.get(opportunity.id), undefined);
+    await reviewProgramOpportunity({ repositories: account, programId: opportunity.id, decision: 'approved' });
+    assert.equal((await account.opportunities.get(opportunity.id))?.applicationInstructions?.evidence.verification, 'reviewed');
+    assert.equal((await account.assessments.latest(opportunity.id))?.overall, 'unclear');
+    assert.equal(await account.discoverySchedule.reserveSearch('2027-01-10', 0, 4), false);
 
     stage = 'discovery_incremental_restart_storage';
     const interruptedRun = {

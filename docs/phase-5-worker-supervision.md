@@ -1,5 +1,7 @@
 # Phase 5 — Worker supervision and heartbeat (R8)
 
+> Historical prototype procedures. The account discovery worker writes to each verified user’s workspace heartbeat collection. The local outreach worker uses separate prototype collections. Its heartbeat cannot confirm delivery for a web account. Do not run these recipes on the web-only Fly deployment.
+
 Date: 2026-11-20
 Audit items: `AUDIT.md` A-06 ("Outbound sending has no supervised runtime") and `R8` ("Add worker supervision +
 heartbeat for `outreach:scheduler` and surface it in `outreach-runtime-status.ts`").

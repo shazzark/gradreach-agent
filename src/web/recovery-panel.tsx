@@ -27,9 +27,10 @@ export function ConnectionNotice() {
   </aside> : null;
 }
 
-export function RecoveryPanel({ state, retry, reference }: {
+export function RecoveryPanel({ state, retry, retryPath = '/workspace', reference }: {
   state: RecoveryState;
   retry?: () => void;
+  retryPath?: '/login' | '/workspace';
   reference?: string | undefined;
 }) {
   const offline = useOffline();
@@ -46,7 +47,9 @@ export function RecoveryPanel({ state, retry, reference }: {
       <p className={ui.pageDescription}>{advice}</p>
       {reference && <p className={ui.note}>Support reference <code>{reference}</code></p>}
       <div className={ui.actions}>
-        {retryable && <button className={ui.primaryButton} onClick={() => retry ? retry() : location.assign('/login')}>Try again</button>}
+        {retryable && (retry
+          ? <button className={ui.primaryButton} onClick={() => retry()}>Try again</button>
+          : <a className={ui.primaryButton} href={retryPath}>Try again</a>)}
         {!access && <a className={retryable ? ui.secondaryButton : ui.primaryButton} href="/">Home</a>}
         {(!retryable || retry) && <a className={access ? ui.primaryButton : ui.secondaryButton} href="/login">Sign in</a>}
         {access && <a className={ui.secondaryButton} href="/workspace">Workspace</a>}

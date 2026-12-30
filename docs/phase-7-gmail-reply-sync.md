@@ -1,5 +1,7 @@
 # Phase 7 — read-only Gmail reply detection (R11 decision record)
 
+> Local prototype only. These commands read the separately authorized local mailbox and legacy attempt records. They cannot connect a signed-in web user’s mailbox or populate that user’s workspace.
+
 Audit item: A-05 / R11 — "decide the reply-tracking design before promising it: separate read-only consent, retention policy, untrusted-content handling".
 
 Status: implemented as a manual, read-only local command (`npm run ops:sync-replies`). No live Gmail read has been executed against the owner mailbox; the evidence below is unit and local-MongoDB verification.

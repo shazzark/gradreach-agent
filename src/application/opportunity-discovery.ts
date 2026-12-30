@@ -1,4 +1,6 @@
-import { createHash } from 'node:crypto';
+import { DEFAULT_DISCOVERY_SCHEDULE, MAX_DAILY_SEARCHES, searchesUsedOnDay, type DiscoveryRun, type DiscoverySchedule } from './automatic-discovery.ts';
+import { getLocalDateKey } from '../domain/outreach-queue.ts';
+import { createHash, randomUUID } from 'node:crypto';
 import type { ApplicantProfile } from '../domain/applicant-profile.ts';
 import type { OfficialEvidence, ProgramRecord } from '../domain/program-assessment.ts';
 import { assessOpportunityFit, parseProgramRecord } from '../domain/program-assessment.ts';
@@ -11,6 +13,13 @@ import { OPPORTUNITY_DISCOVERY_LIMITS, type OpportunityDiscoveryRun, type Opport
 import { OFFICIAL_INSTITUTION_BY_HOST } from '../config/official-host-allowlist.ts';
 
 export interface OpportunityDiscoveryRepositories {
+  discoverySchedule: {
+    get(): Promise<DiscoverySchedule | undefined>;
+    reserveSearch(day: string, used: number, limit: number): Promise<boolean>;
+    acquireManualSearch(token: string): Promise<boolean>;
+    releaseManualSearch(token: string): Promise<void>;
+  };
+  discoveryRuns: { list(limit: number): Promise<DiscoveryRun[]> };
   opportunityDiscoveryRuns: {
     claim(run: OpportunityDiscoveryRun): Promise<boolean>;
     recordProgress(run: OpportunityDiscoveryRun): Promise<void>;
@@ -78,9 +87,12 @@ function canonicalSourceForId(value: string): string {
   return url.toString().replace(/\/$/, '');
 }
 
-function sourceFacts(text: string): { funding?: string; compensation?: string; eligibility?: string; deadline?: { value: string; excerpt: string } } {
+function sourceFacts(text: string): { instructions?: string; funding?: string; compensation?: string; eligibility?: string; deadline?: { value: string; excerpt: string } } {
   const sentences = text.split(/(?<=[.!?])\s+/).map((item) => item.trim()).filter(Boolean);
   const statesFact = (sentence: string) => !/\b(?:not\s+(?:stated|specified|available|provided|offered)|unknown|unspecified|no\s+(?:funding|scholarships?|stipends?|grants?|fee waivers?|salary|compensation)|does not state)\b/i.test(sentence);
+  // Preserve a verbatim instruction, never infer a portal or follow links in page text.
+  const instructions = sentences.find((sentence) => sentence.length <= 400 &&
+    /\b(?:apply (?:online|via|through|using)|submit (?:your |an |the )?application (?:online|via|through|using|to))\b/i.test(sentence));
   const funding = sentences.find((sentence) => statesFact(sentence) && /\b(scholarship|funding|stipend|grant|fee waiver)\b/i.test(sentence));
   const compensation = sentences.find((sentence) => statesFact(sentence) && /\b(salary|compensation|paid|pay range|hourly rate|base pay)\b/i.test(sentence));
   const eligibility = sentences.find((sentence) => /\b(eligib|must have|required qualification|applicants must|degree required)\b/i.test(sentence));
@@ -89,6 +101,7 @@ function sourceFacts(text: string): { funding?: string; compensation?: string; e
   const named = deadlineSentence?.match(/\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+20\d{2}\b/i)?.[0];
   const deadlineDate = iso ?? (named && Number.isFinite(Date.parse(named)) ? new Date(named).toISOString().slice(0, 10) : undefined);
   return {
+    ...(instructions ? { instructions } : {}),
     ...(funding ? { funding: funding.slice(0, 400) } : {}),
     ...(compensation ? { compensation: compensation.slice(0, 400) } : {}),
     ...(eligibility ? { eligibility: eligibility.slice(0, 400) } : {}),
@@ -124,6 +137,9 @@ function createRecord(input: {
   if (statedField) program.field = statedField;
   const degree = title.match(/\b(MSc|M\.Sc\.|master(?:'s)?(?:\s+of\s+science)?)\b/i)?.[0];
   if (degree) program.degree = degree;
+  if (factEvidence.instructions) program.applicationInstructions = {
+    summary: factEvidence.instructions, evidence: evidence(input.sourceUrl, input.checkedAt, factEvidence.instructions),
+  };
   if (factEvidence.funding) program.fundingDetails = { summary: factEvidence.funding, evidence: evidence(input.sourceUrl, input.checkedAt, factEvidence.funding) };
   if (input.source === 'company' && factEvidence.compensation) program.compensation = { summary: factEvidence.compensation, evidence: evidence(input.sourceUrl, input.checkedAt, factEvidence.compensation) };
   if (factEvidence.eligibility) program.eligibility = { summary: factEvidence.eligibility, evidence: evidence(input.sourceUrl, input.checkedAt, factEvidence.eligibility) };
@@ -150,20 +166,35 @@ function safeFailureReason(error: unknown): OpportunityStopReason {
 }
 
 /** Runs one owner-triggered, bounded sweep. Queries and provider response bodies never enter the run record. */
-export async function runOpportunityDiscovery(input: {
+interface OpportunityDiscoveryInput {
+  country?: string;
   repositories: OpportunityDiscoveryRepositories;
   profile: ApplicantProfile | undefined;
   provider: SearchProvider;
   requestId: string;
   now?: () => Date;
   fetchPage?: (url: string, hosts: string[]) => Promise<{ url: string; html: string }>;
-}): Promise<OpportunityDiscoveryRun> {
+}
+
+export async function runOpportunityDiscovery(input: OpportunityDiscoveryInput): Promise<OpportunityDiscoveryRun> {
   if (!/^[A-Fa-f0-9-]{36}$/.test(input.requestId)) throw new Error('Invalid opportunity discovery request ID');
+  if (input.country && !input.profile?.applicant.target.countries.includes(input.country)) throw new Error('Choose a configured country');
+  const token = randomUUID();
+  const schedule = input.repositories.discoverySchedule;
+  if (!await schedule.acquireManualSearch(token)) throw new Error('Manual search already running');
+  try {
+    return await searchOpportunities(input);
+  } finally {
+    await schedule.releaseManualSearch(token);
+  }
+}
+
+async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<OpportunityDiscoveryRun> {
   const now = input.now ?? (() => new Date());
   const id = `opportunity_${createHash('sha256').update(input.requestId).digest('hex').slice(0, 36)}`;
   const startedAt = now().toISOString();
   const profile = input.profile;
-  const countries = profile?.applicant.target.countries.slice(0, OPPORTUNITY_DISCOVERY_LIMITS.countriesPerRun) ?? [];
+  const countries = input.country ? [input.country] : profile?.applicant.target.countries.slice(0, OPPORTUNITY_DISCOVERY_LIMITS.countriesPerRun) ?? [];
   const run: OpportunityDiscoveryRun = {
     system: 'opportunity', id, trigger: 'manual', startedAt, countries, state: 'running',
     counts: zeroCounts(), sources: [], stopReasons: [],
@@ -171,7 +202,7 @@ export async function runOpportunityDiscovery(input: {
   if (!(await input.repositories.opportunityDiscoveryRuns.claim(run))) return run;
   const persistCounts = async () => input.repositories.opportunityDiscoveryRuns.recordProgress(run);
   const persistSource = async (source: OpportunitySourceRun) => {
-    const index = run.sources.findIndex((item) => item.country === source.country && item.source === source.source);
+    const index = run.sources.findIndex((item) => item.country === source.country && item.source === source.source && item.hosts.join(',') === source.hosts.join(','));
     if (index >= 0) run.sources[index] = source; else run.sources.push(source);
     await input.repositories.opportunityDiscoveryRuns.recordSource(run.id, source);
   };
@@ -190,7 +221,10 @@ export async function runOpportunityDiscovery(input: {
       const interests = profile.applicant.target.researchInterests.map((item) => item.trim()).filter(Boolean);
       let pageBudget = OPPORTUNITY_DISCOVERY_LIMITS.pageFetchesPerRun;
       let hadFailure = false;
-      for (const country of countries) {
+      const schedule = await input.repositories.discoverySchedule.get() ?? DEFAULT_DISCOVERY_SCHEDULE;
+      const day = getLocalDateKey(startedAt, schedule.timeZone);
+      const used = searchesUsedOnDay(schedule, await input.repositories.discoveryRuns.list(100), new Date(startedAt));
+      sweep: for (const country of countries) {
         const sources = officialOpportunitySources(country);
         for (const definition of sources) {
           const source = zeroSource(country, definition.source, definition.hosts);
@@ -203,6 +237,14 @@ export async function runOpportunityDiscovery(input: {
           }
           try {
             const query = buildSearchQuery(source.source, country, source.hosts, interests);
+            if (!await input.repositories.discoverySchedule.reserveSearch(day, used, MAX_DAILY_SEARCHES)) {
+              source.state = 'skipped';
+              reasonOnce(source.stopReasons, 'budget_exhausted');
+              reasonOnce(run.stopReasons, 'budget_exhausted');
+              await persistSource(source);
+              hadFailure = true;
+              break sweep;
+            }
             source.counts.searches = 1;
             run.counts.searches += 1;
             const page = input.provider.searchPage
@@ -253,11 +295,11 @@ export async function runOpportunityDiscovery(input: {
               source.counts.interestMatches++; run.counts.interestMatches++;
               let record: ProgramRecord | undefined;
               try {
-            const fetchedHost = new URL(fetched.url).hostname.toLowerCase();
-              const organization = fetchedHost === 'www2.daad.de' ? 'DAAD'
-                : definition.hosts.includes('erasmus-plus.ec.europa.eu') && source.source === 'scholarship' ? 'Erasmus+' : definition.organization;
-              record = createRecord({ html: fetched.html, sourceUrl: fetched.url, source: source.source, organization, country, fields: profile.applicant.target.fields, checkedAt });
-              if (record) record.fitExplanation = assessOpportunityFit(record, profile);
+                const fetchedHost = new URL(fetched.url).hostname.toLowerCase();
+                const organization = fetchedHost === 'www2.daad.de' ? 'DAAD'
+                  : definition.hosts.includes('erasmus-plus.ec.europa.eu') && source.source === 'scholarship' ? 'Erasmus+' : definition.organization;
+                record = createRecord({ html: fetched.html, sourceUrl: fetched.url, source: source.source, organization, country, fields: profile.applicant.target.fields, checkedAt });
+                if (record) record.fitExplanation = assessOpportunityFit(record, profile);
               } catch { /* Malformed source details stop at the record validator. */ }
               if (!record) {
                 source.counts.rejected++; run.counts.rejected++;

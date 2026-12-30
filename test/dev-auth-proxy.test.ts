@@ -1,3 +1,4 @@
+import { accountDestination, safeWorkspaceReturnPath } from '../src/web/owner-access.ts';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { register } from 'node:module';
@@ -27,6 +28,14 @@ test('proxy redirects anonymous users and a legacy bypass variable cannot grant 
   const location = new URL(response.headers.get('location')!);
   assert.equal(location.pathname, '/login');
   assert.equal(location.searchParams.get('callbackUrl'), request.url);
+  const protectedRequest = new NextRequest('https://gradreach.example/workspace?view=applications', { headers: { host: 'gradreach.example' } });
+  const redirected = await authenticate(protectedRequest);
+  const callback = new URL(redirected.headers.get('location')!).searchParams.get('callbackUrl');
+  const destination = safeWorkspaceReturnPath(callback, protectedRequest.nextUrl.origin);
+  assert.equal(destination, '/workspace?view=applications');
+  const verification = new URL(accountDestination('/verify-email', destination), protectedRequest.nextUrl.origin);
+  const login = new URL(accountDestination('/login', verification.searchParams.get('callbackUrl')!), protectedRequest.nextUrl.origin);
+  assert.equal(safeWorkspaceReturnPath(login.searchParams.get('callbackUrl')), destination);
   const api = await authenticate(new NextRequest('https://gradreach.example/api/private', { headers: { host: 'gradreach.example' } }));
   assert.equal(api.status, 401);
 });

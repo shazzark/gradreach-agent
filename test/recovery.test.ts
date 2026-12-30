@@ -10,6 +10,10 @@ import { loginFailure } from '../src/web/recovery.ts';
 register('data:text/javascript,' + encodeURIComponent(`
   import { readFile } from 'node:fs/promises';
   import ts from '${import.meta.resolve('typescript')}';
+  export function resolve(specifier, context, next) {
+    if (specifier === 'next/navigation') specifier += '.js';
+    return next(specifier, context);
+  }
   export async function load(url, context, next) {
     if (!url.endsWith('.tsx')) return next(url, context);
     const source = await readFile(new URL(url), 'utf8');
@@ -56,4 +60,20 @@ test('rate limits, service interruptions and connectivity failures give safe gui
     assert.match(html, message);
     assert.match(html, /Try again/);
   }
+});
+
+test('standalone recovery retries the workspace by default or login for failed sign-in', async () => {
+  const { default: Recovery } = await import('../app/recovery/[state]/page.tsx');
+  for (const [from, target] of [['login', '/login'], ['https://external.example', '/workspace']] as const) {
+    const element = await Recovery({ params: Promise.resolve({ state: 'offline' }), searchParams: Promise.resolve({ from }) });
+    assert.ok(renderToStaticMarkup(element).includes('href="' + target + '">Try again</a>'));
+  }
+});
+
+test('profile controls submit pending values and guide hostless countries to open-web search', async () => {
+  const { ResearchPreferencesEditor } = await import('../src/web/research-preferences-editor.tsx');
+  const html = renderToStaticMarkup(createElement(ResearchPreferencesEditor, { countries: ['Holy See'], interests: [] }));
+  assert.match(html, /open-web or hybrid/);
+  assert.equal(html.match(/name="targetCountry"/g)?.length, 2);
+  assert.match(html, /name="researchInterest"/);
 });

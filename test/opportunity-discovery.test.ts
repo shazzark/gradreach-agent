@@ -15,6 +15,13 @@ function harness(provider: SearchProvider) {
   let writes = 0;
   const records: unknown[] = [];
   const repositories = {
+    discoverySchedule: {
+      async get() { return undefined; },
+      async acquireManualSearch(_token: string) { return true; },
+      async releaseManualSearch(_token: string) {},
+      async reserveSearch(_day: string, _used: number, _limit: number) { return true; },
+    },
+    discoveryRuns: { async list() { return []; } },
     opportunityDiscoveryRuns: {
       async claim(run: OpportunityDiscoveryRun) { if (claimed) return false; claimed = structuredClone(run); return true; },
       async recordProgress(run: OpportunityDiscoveryRun) { claimed = structuredClone(run); },
@@ -33,7 +40,7 @@ test('opportunity discovery uses official source pages, matches any saved intere
   };
   const fixture = harness(provider);
   const result = await runOpportunityDiscovery({
-    repositories: fixture.repositories as never, profile, provider, requestId: '11111111-1111-4111-8111-111111111111',
+    repositories: fixture.repositories, profile, provider, requestId: '11111111-1111-4111-8111-111111111111',
     now: () => new Date('2026-11-11T09:00:00Z'),
     fetchPage: async () => ({ url: 'https://eng.kuleuven.be/programmes/systems', html: '<html><title>Systems MSc | KU Leuven</title><h1>Systems MSc</h1><p>Research explores distributed systems. Deadline and funding are not stated.</p></html>' }),
   });
@@ -62,7 +69,7 @@ test('opportunity discovery rejects unverified hosts and does not retry a failed
   const provider: SearchProvider = { async search() { requests++; throw new Error('secret token and raw provider payload'); } };
   const fixture = harness(provider);
   const result = await runOpportunityDiscovery({
-    repositories: fixture.repositories as never, profile, provider, requestId: '22222222-2222-4222-8222-222222222222',
+    repositories: fixture.repositories, profile, provider, requestId: '22222222-2222-4222-8222-222222222222',
     now: () => new Date('2026-11-11T09:00:00Z'), fetchPage: async () => { fetches++; throw new Error('must not fetch'); },
   });
   assert.equal(requests, 4);
@@ -77,7 +84,7 @@ test('repeated request ID is claimed once and performs no second provider reques
   let requests = 0;
   const provider: SearchProvider = { async search() { requests++; return []; } };
   const fixture = harness(provider);
-  const input = { repositories: fixture.repositories as never, profile, provider, requestId: '33333333-3333-4333-8333-333333333333' };
+  const input = { repositories: fixture.repositories, profile, provider, requestId: '33333333-3333-4333-8333-333333333333' };
   await runOpportunityDiscovery(input);
   const callsAfterFirst = requests;
   const duplicate = await runOpportunityDiscovery(input);
@@ -90,7 +97,7 @@ test('already-saved official source is recorded as a duplicate instead of anothe
   const fixture = harness(provider);
   (fixture.repositories.opportunities as { saveDiscovered(program: unknown): Promise<{ id: string; duplicate: boolean; reason?: 'source' | 'identity' }> }).saveDiscovered = async () => ({ id: 'existing-program', duplicate: true, reason: 'source' });
   const result = await runOpportunityDiscovery({
-    repositories: fixture.repositories as never, profile, provider, requestId: '44444444-4444-4444-8444-444444444444',
+    repositories: fixture.repositories, profile, provider, requestId: '44444444-4444-4444-8444-444444444444',
     now: () => new Date('2026-11-11T09:00:00Z'),
     fetchPage: async () => ({ url: 'https://eng.kuleuven.be/programmes/systems', html: '<h1>Systems MSc</h1><p>Research explores distributed systems.</p>' }),
   });
@@ -106,16 +113,50 @@ test('university search identifies only MSc pages and attributes the exact revie
   } };
   const fixture = harness(provider);
   await runOpportunityDiscovery({
-    repositories: fixture.repositories as never, profile, provider,
+    repositories: fixture.repositories, profile, provider,
     requestId: '99999999-9999-4999-8999-999999999999',
     fetchPage: async (url) => ({ url, html: '<h1>MSc Computer Science</h1><p>Research explores distributed systems.</p>' }),
   });
   assert.equal((fixture.records[0] as { institution: string }).institution, 'Ghent University');
   const other = harness(provider);
   await runOpportunityDiscovery({
-    repositories: other.repositories as never, profile, provider,
+    repositories: other.repositories, profile, provider,
     requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     fetchPage: async (url) => ({ url, html: '<h1>Undergraduate courses</h1><p>Research explores distributed systems.</p>' }),
   });
   assert.equal(other.records.length, 0);
+});
+
+test('opportunity lookup validates country and stops at the shared budget with both scholarship providers retained', async () => {
+  let calls = 0;
+  const provider = { async search() { calls++; return []; } };
+  const fixture = harness(provider);
+  const { repositories } = fixture;
+  let available = 3;
+  let released = false;
+  repositories.discoverySchedule.reserveSearch = async () => available-- > 0;
+  repositories.discoverySchedule.releaseManualSearch = async () => { released = true; };
+  const input = { repositories, provider, profile, requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' };
+  await assert.rejects(runOpportunityDiscovery({ ...input, country: 'Not configured' }), /configured country/);
+  assert.equal(calls, 0);
+  const result = await runOpportunityDiscovery({ ...input, country: 'Belgium' });
+  assert.equal(calls, 3);
+  assert.equal(result.state, 'partial');
+  assert.ok(result.stopReasons.includes('budget_exhausted'));
+  assert.equal(result.sources.filter(source => source.source === 'scholarship').length, 2);
+  assert.ok(released);
+});
+
+test('how-to-apply text is dated unreviewed evidence from the fetched page, never the search result', async () => {
+  const provider = { async search() { return [{ title: '', excerpt: 'Apply online via fake source.', url: 'https://www.ugent.be/msc' }]; } };
+  const fixture = harness(provider);
+  await runOpportunityDiscovery({
+    repositories: fixture.repositories, provider, profile, requestId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    now: () => new Date('2027-01-01T01:00:00Z'),
+    fetchPage: async url => ({ url, html: '<h1>MSc Computing</h1><p>Study distributed systems. Apply online via the admissions portal.</p>' }),
+  });
+  const text = 'Apply online via the admissions portal.';
+  assert.deepEqual((fixture.records[0] as Record<string, unknown>).applicationInstructions, {
+    summary: text, evidence: { sourceUrl: 'https://www.ugent.be/msc', checkedAt: '2027-01-01T01:00:00.000Z', excerpt: text, uncertainty: '', verification: 'unreviewed' },
+  });
 });
