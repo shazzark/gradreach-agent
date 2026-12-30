@@ -1,3 +1,4 @@
+import { workspaceNavigation } from './workspace-navigation.ts';
 import { isRecoveryState } from './recovery.ts';
 
 export const DEFAULT_WORKSPACE_PATH = '/workspace';
@@ -8,13 +9,24 @@ export function isPublicWebsitePath(pathname: string): boolean {
     || pathname === '/api/health' || pathname === '/api/account/login' || pathname === '/api/auth' || pathname.startsWith('/api/auth/');
 }
 
-export function safeWorkspaceReturnPath(value: unknown): string {
-  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.includes('\\') || value.length > 2048) return DEFAULT_WORKSPACE_PATH;
+// Auth.js supplies an absolute callback URL. Only known workspace routes on
+// the current browser origin can be used after sign-in.
+export function safeWorkspaceReturnPath(value: unknown, origin?: string): string {
+  if (typeof value !== 'string' || value.startsWith('//') || /[\\\u0000-\u001f]/.test(value) ||
+      value.length > 2048 || (!value.startsWith('/') && !origin)) return DEFAULT_WORKSPACE_PATH;
   try {
-    const url = new URL(value, 'https://gradreach.invalid');
-    if (['/login', '/signup', '/sign-in'].includes(url.pathname) || url.pathname.startsWith('/api/auth')) return DEFAULT_WORKSPACE_PATH;
+    const base = origin ?? 'https://gradreach.invalid';
+    const url = new URL(value, base);
+    if (url.origin !== base || url.username || url.password || !workspaceNavigation.some(
+      ({ href }) => url.pathname === href || url.pathname.startsWith(href + '/'),
+    )) return DEFAULT_WORKSPACE_PATH;
     return url.pathname + url.search;
   } catch {
     return DEFAULT_WORKSPACE_PATH;
   }
+}
+
+export function accountDestination(path: '/verify-email' | '/login', destination: string): string {
+  const safe = safeWorkspaceReturnPath(destination);
+  return safe === DEFAULT_WORKSPACE_PATH ? path : path + '?callbackUrl=' + encodeURIComponent(safe);
 }

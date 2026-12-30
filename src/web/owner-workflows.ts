@@ -89,14 +89,14 @@ export async function reviewProgramOpportunity(input: {
   const program = await input.repositories.opportunities.get(input.programId);
   if (!program) throw new Error('Opportunity not found');
   if (input.decision === 'approved') {
-    const evidence = [program.sourceEvidence, program.eligibility?.evidence, program.fundingDetails?.evidence, program.compensation?.evidence,
+    const evidence = [program.sourceEvidence, program.applicationInstructions?.evidence, program.eligibility?.evidence, program.fundingDetails?.evidence, program.compensation?.evidence,
       program.admissions?.evidence, program.english?.evidence, program.tuition?.evidence, program.deadline?.evidence,
       ...(program.fundingRoutes ?? []).map((route) => route.evidence)].filter((item) => item !== undefined);
     if (!program.sourceEvidence || evidence.some((item) => item.uncertainty.trim())) {
       throw new Error('Opportunity cannot be approved while official evidence is missing or uncertain');
     }
     const reviewed = structuredClone(program);
-    const allEvidence = [reviewed.sourceEvidence, reviewed.eligibility?.evidence, reviewed.fundingDetails?.evidence, reviewed.compensation?.evidence,
+    const allEvidence = [reviewed.sourceEvidence, reviewed.applicationInstructions?.evidence, reviewed.eligibility?.evidence, reviewed.fundingDetails?.evidence, reviewed.compensation?.evidence,
       reviewed.admissions?.evidence, reviewed.english?.evidence, reviewed.tuition?.evidence, reviewed.deadline?.evidence,
       ...(reviewed.fundingRoutes ?? []).map((route) => route.evidence)].filter((item) => item !== undefined);
     for (const item of allEvidence) item.verification = 'reviewed';

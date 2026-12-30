@@ -66,7 +66,7 @@ test('workspace loader uses saved repository values for profile, leads, programs
 
 test('private route source files load through the authenticated owner workspace and provide empty states', async () => {
   const routes = [
-    ['workspace/page.tsx', 'getOwnerWorkspace'], ['leads/page.tsx', 'getOwnerWorkspace'], ['confirmed-professors/page.tsx', 'withOwnerData'],
+    ['workspace/page.tsx', 'withOwnerData(loadMatchFeed)'], ['leads/page.tsx', 'getOwnerWorkspace'], ['confirmed-professors/page.tsx', 'withOwnerData'],
     ['programs/page.tsx', 'getOwnerWorkspace'], ['drafts/page.tsx', 'getOwnerWorkspace'],
     ['outreach/page.tsx', 'getOwnerWorkspace'], ['profile/page.tsx', 'withOwnerData'], ['discovery/page.tsx', 'getAutomaticDiscoverySettings'],
   ] as const;

@@ -5,7 +5,7 @@ import { discoverOpportunitiesAction, importProgramAction, reassessProgramAction
 import { getOwnerWorkspace, withOwnerData } from '../../../src/web/owner-data.ts';
 import { linkedMscProgramEvidence } from '../../../src/application/program-page-evidence.ts';
 import { LinkedMscPages } from '../../../src/web/linked-msc-pages.tsx';
-import { assessOpportunityFit } from '../../../src/domain/program-assessment.ts';
+import { assessOpportunityFit, assessProgram } from '../../../src/domain/program-assessment.ts';
 import { previewSavedExcerpt } from '../../../src/web/lead-card-view.ts';
 import { safeOfficialSourceUrl } from '../../../src/web/safe-source-url.ts';
 import { ui } from '../../../src/web/ui-classes.ts';
@@ -15,14 +15,19 @@ export const metadata: Metadata = { title: { absolute: 'GradReach | Programs' } 
 const facts = ['admissions', 'english', 'tuition', 'funding', 'intake', 'deadline'] as const;
 
 export default async function ProgramsPage({ searchParams }: { searchParams: Promise<{ country?: string; outcome?: string; q?: string; state?: string }> }) {
-  const [{ programs, assessments, profile, candidates }, opportunityRuns, query] = await Promise.all([
+  const [{ programs, profile, candidates }, opportunityRuns, query] = await Promise.all([
     getOwnerWorkspace(), withOwnerData((repositories) => repositories.opportunityDiscoveryRuns.list(10)), searchParams,
   ]);
+  const configured = profile.applicant.target.countries;
+  const providerReady = Boolean(process.env.SEARCH_PROVIDER_API_KEY?.trim());
   const linkedMscPages = linkedMscProgramEvidence(candidates);
-  const latest = new Map(assessments.map((assessment) => [assessment.programId, assessment]));
+  // Saved assessments are historical. Current eligibility depends on the latest profile and time.
+  const latest = new Map(programs.filter(program => program.reviewStatus === 'approved' &&
+    (program.type ?? program.kind ?? 'msc_program') === 'msc_program')
+    .map(program => [program.id, assessProgram({ program, profile })]));
   const countries = [...new Set(programs.map((program) => program.country).filter(Boolean))].sort();
-  const outcomes = [...new Set(assessments.map((assessment) => assessment.overall))].sort();
-  const search = query.q?.trim().toLocaleLowerCase('en') ?? '';
+  const outcomes = [...new Set([...latest.values()].map((assessment) => assessment.overall))].sort();
+  const search = typeof query.q === 'string' ? query.q.trim().toLocaleLowerCase('en') : '';
   const visiblePrograms = programs.filter((program) => {
     const outcome = latest.get(program.id)?.overall ?? 'not assessed';
     return (!query.country || program.country === query.country) && (!query.outcome || outcome === query.outcome) &&
@@ -38,15 +43,27 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
 
     <section className={`${ui.panel} ${ui.section}`} aria-label="Manual opportunity discovery">
       <div className={ui.cardTopline}><div><p className={ui.eyebrow}>Official sources only</p><h2 className={`${ui.sectionTitle} mb-0 mt-1`}>Discover programs, scholarships and careers</h2></div><span className={ui.tag}>Manual · up to 5 countries</span></div>
-      <p className="mt-3 text-sm text-muted">Searches reviewed university, scholarship-provider and company-career hosts across the first five saved countries. University results may include MSc programs, while scholarship and company results cover funding and careers. Each source request returns at most three results. Pages are fetched once, and records are saved only when official-page evidence matches at least one saved research interest. No schedule or application action is enabled.</p>
+      <p className="mt-3 text-sm text-muted">Searches reviewed university, scholarship-provider and company-career hosts in your chosen country or the first five saved countries. Searches share your daily discovery budget. University results may include MSc programs, while scholarship and company results cover funding and careers. Each source request returns at most three results. Pages are fetched once, and records are saved only when official-page evidence matches at least one saved research interest. Nothing is submitted on your behalf.</p>
       <p className="text-sm"><a className="font-semibold text-green underline" href="/discovery">Search university professor and MSc sources</a></p>
       {!profile.applicant.target.researchInterests.length ? <p className={ui.warning}><a className="font-semibold underline" href="/profile#profile-2">Add a research interest</a> to start searching.</p> : null}
-      <form action={discoverOpportunitiesAction}><input type="hidden" name="requestId" value={randomUUID()}/><button className={ui.primaryButton} type="submit" disabled={!profile.applicant.target.researchInterests.length}>Search program, scholarship and career hosts</button></form>
+      {!configured.length && <p className={ui.warning}><a href="/profile" className="underline">Set a target country</a> to search.</p>}
+      {!providerReady && <p className={ui.warning}>Search is unavailable until the search provider is configured. You can still import records below.</p>}
+      <form action={discoverOpportunitiesAction} className={ui.stack}>
+        <input type="hidden" name="requestId" value={randomUUID()}/>
+        <label className={ui.formLabel}>Search location
+          <select name="country" className={ui.input}>
+            {configured.map((country) => <option key={country}>{country}</option>)}
+            {configured.length > 1 && <option value="">First {Math.min(configured.length, 5)} saved countries</option>}
+          </select>
+        </label>
+        <button className={ui.primaryButton} type="submit" disabled={!providerReady || !configured.length || !profile.applicant.target.researchInterests.length}>Search program, scholarship and career hosts</button>
+      </form>
+      {opportunityRuns[0]?.stopReasons.includes('budget_exhausted') && <p className={ui.warning} role="status">The last run reached your daily search budget. Try again on the next discovery day.</p>}
     </section>
 
     <details className={ui.section} open={query.state === 'discovered'}>
       <summary className={ui.sectionTitle + ' cursor-pointer'}>Opportunity discovery history ({opportunityRuns.length})</summary>
-      {opportunityRuns.length ? <div className={ui.list}>{opportunityRuns.map((run) => <article className={ui.panel} key={run.id}><div className={ui.cardTopline}><div><p className={ui.eyebrow}>{run.countries.join(', ') || 'No countries selected'}</p><p className="mb-0 mt-1 text-xs text-muted">{run.startedAt}{run.completedAt ? ` · finished ${run.completedAt}` : ''}</p></div><span className={ui.status}>{run.state}</span></div><p className="mt-3 text-sm text-muted">{run.counts.searches} searches · {run.counts.results} results · {run.counts.pagesFetched} official pages fetched · {run.counts.interestMatches} interest matches · {run.counts.saved} saved · {run.counts.duplicates} duplicates · {run.counts.failures} failures</p><ul className="m-0 list-none space-y-1 p-0 text-xs text-muted">{run.sources.map((source) => <li key={`${source.country}-${source.source}`}>{source.country} · {source.source} · {source.hosts.join(', ') || 'no verified host'} · {source.counts.saved} saved, {source.counts.duplicates} duplicates{source.stopReasons.length ? ` · ${source.stopReasons.join(', ')}` : ''}</li>)}</ul></article>)}</div> : <p className={ui.panel}>No searches yet. Start one above to review the results here.</p>}
+      {opportunityRuns.length ? <div className={ui.list}>{opportunityRuns.map((run) => <article className={ui.panel} key={run.id}><div className={ui.cardTopline}><div><p className={ui.eyebrow}>{run.countries.join(', ') || 'No countries selected'}</p><p className="mb-0 mt-1 text-xs text-muted">{run.startedAt}{run.completedAt ? ` · finished ${run.completedAt}` : ''}</p></div><span className={ui.status}>{run.state}</span></div><p className="mt-3 text-sm text-muted">{run.counts.searches} searches · {run.counts.results} results · {run.counts.pagesFetched} official pages fetched · {run.counts.interestMatches} interest matches · {run.counts.saved} saved · {run.counts.duplicates} duplicates · {run.counts.failures} failures</p><ul className="m-0 list-none space-y-1 p-0 text-xs text-muted">{run.sources.map((source) => <li key={`${source.country}-${source.source}-${source.hosts.join(',')}`}>{source.country} · {source.source} · {source.hosts.join(', ') || 'no verified host'} · {source.counts.saved} saved, {source.counts.duplicates} duplicates{source.stopReasons.length ? ` · ${source.stopReasons.join(', ')}` : ''}</li>)}</ul></article>)}</div> : <p className={ui.panel}>No searches yet. Start one above to review the results here.</p>}
     </details>
 
     <section className={`${ui.panel} ${ui.section}`}>
@@ -76,18 +93,25 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
           <p className="mb-0 mt-3 break-words text-sm text-muted">{program.country} <span aria-hidden="true">·</span> Intake {program.intake}</p>
           <p className="mb-0 mt-2 text-xs font-semibold uppercase tracking-wide text-muted">{type.replaceAll('_', ' ')} · {program.field || 'Field unknown'} · {program.degree || 'Degree not stated'}</p>
           {program.sourceEvidence ? <p className="mt-2 text-xs text-muted">Official source checked {program.lastCheckedAt?.slice(0, 10) ?? program.sourceEvidence.checkedAt.slice(0, 10)} · <a className="break-all font-semibold text-green underline" href={safeOfficialSourceUrl(program.sourceEvidence.sourceUrl) ?? undefined} target="_blank" rel="noopener noreferrer">open source</a></p> : <p className="mt-2 text-xs text-muted">A primary official source has not been recorded.</p>}
+          {program.sourceEvidence && <details><summary className="cursor-pointer text-sm font-semibold">Review source excerpt</summary><p className="break-words text-sm">{program.sourceEvidence.excerpt}</p></details>}
+          {program.applicationInstructions ? <section className="mt-3 rounded-xl bg-paper p-3 text-sm">
+            <strong>How to apply · {program.applicationInstructions.evidence.verification === 'reviewed' ? 'Reviewed source' : 'Check before using'}</strong>
+            <p className="break-words">{program.applicationInstructions.summary}</p>
+            <a className="text-green underline" href={safeOfficialSourceUrl(program.applicationInstructions.evidence.sourceUrl)} target="_blank" rel="noopener noreferrer">Source checked {program.applicationInstructions.evidence.checkedAt.slice(0, 10)}</a>
+          </section> : <p className="text-sm text-muted">Application instructions are unknown. Check the official source.</p>}
+          {program.reviewStatus !== 'rejected' && <a className="text-sm font-semibold text-green underline" href={`/workspace?match=${encodeURIComponent(program.id)}#match-${encodeURIComponent(program.id)}`}>Save or start checklist</a>}
           {program.eligibility ? <p className="text-sm">Eligibility source says: {program.eligibility.summary} (<a className="text-green underline" href={safeOfficialSourceUrl(program.eligibility.evidence.sourceUrl) ?? undefined}>source</a>)</p> : <p className="text-sm text-muted">Eligibility requirements: unknown.</p>}
           {program.fundingDetails ? <p className="text-sm">Funding: {program.fundingDetails.summary} (<a className="text-green underline" href={safeOfficialSourceUrl(program.fundingDetails.evidence.sourceUrl) ?? undefined}>source</a>)</p> : null}
           {program.compensation ? <p className="text-sm">Compensation: {program.compensation.summary} (<a className="text-green underline" href={safeOfficialSourceUrl(program.compensation.evidence.sourceUrl) ?? undefined}>source</a>)</p> : null}
           {program.deadline ? <p className="text-sm">Deadline stated by source: {program.deadline.date.slice(0, 10)} (<a className="text-green underline" href={safeOfficialSourceUrl(program.deadline.evidence.sourceUrl) ?? undefined}>source</a>)</p> : null}
-          <p className="mb-0 mt-2 text-sm"><strong>Evidence fit:</strong> {(program.fitExplanation ?? fit).outcome.replaceAll('_', ' ')}. {(program.fitExplanation ?? fit).reasons.join(' ')}</p>
-          <p className="mb-0 mt-2 text-sm"><strong>Eligibility status:</strong> {program.eligibilityStatus ?? 'unclear'}{program.reviewStatus !== 'approved' ? ' (your review required)' : ''}</p>
+          <p className="mb-0 mt-2 text-sm"><strong>Evidence fit:</strong> {fit.outcome.replaceAll('_', ' ')}. {fit.reasons.join(' ')}</p>
+          <p className="mb-0 mt-2 text-sm"><strong>Eligibility status:</strong> {result?.overall ?? 'unclear'}{program.reviewStatus !== 'approved' ? ' (your review required)' : ''}</p>
           {result ? <details className="mt-4 rounded-xl border border-line bg-paper px-4"><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold">Assessment reasons and source evidence</summary><div className="grid min-w-0 grid-cols-1 gap-3 pb-4 sm:grid-cols-2 xl:grid-cols-3">{facts.map((field) => <section className="min-w-0 rounded-xl border border-line bg-white p-3.5" key={field}><h4 className="mb-2 mt-0 break-words font-display text-sm font-bold capitalize">{field} <span className="font-mono text-xs font-medium text-muted">· {result[field].outcome}</span></h4><ul className="my-2 list-disc space-y-1 pl-5 text-sm text-muted">{result[field].reasons.map((reason, index) => <li className="break-words" key={index}>{reason}</li>)}</ul>{result[field].evidence.map((item, index) => { const href = safeOfficialSourceUrl(item.sourceUrl); return <div className="mt-3 border-t border-line pt-3 text-sm" key={index}>{href ? <a className="break-all font-semibold text-green underline underline-offset-4" href={href} target="_blank" rel="noopener noreferrer">{href}</a> : <span className="text-muted">Official source unavailable</span>}<p className="mb-1 mt-2 break-words text-muted">Checked {item.checkedAt.slice(0, 10)}</p><p className="mb-0 break-words">{previewSavedExcerpt(item.excerpt)}</p>{item.excerpt.length > 260 ? <details className="mt-2"><summary className="min-h-11 cursor-pointer py-2 text-xs font-semibold">Show full saved excerpt</summary><p className="break-words">{item.excerpt}</p></details> : null}</div>; })}</section>)}</div></details> : <p className="mb-0 mt-4 rounded-xl bg-paper p-3 text-sm text-muted">No assessment is saved for this program yet.</p>}
           <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">{program.reviewStatus !== 'approved' ? <form action={reviewOpportunityAction}><input type="hidden" name="programId" value={program.id}/><input type="hidden" name="decision" value="approved"/><button className={ui.secondaryButton} type="submit" disabled={!program.sourceEvidence || Boolean(program.sourceEvidence.uncertainty.trim())}>Review and approve</button></form> : null}{program.reviewStatus !== 'rejected' ? <form action={reviewOpportunityAction}><input type="hidden" name="programId" value={program.id}/><input type="hidden" name="decision" value="rejected"/><button className={ui.secondaryButton} type="submit">Reject</button></form> : null}{type === 'msc_program' && program.reviewStatus === 'approved' ? <form action={reassessProgramAction}><input type="hidden" name="programId" value={program.id}/><button className={ui.secondaryButton} type="submit">Reassess against current profile</button></form> : null}</div>
         </article>;
       })}</div> : <p className={`${ui.panel} ${ui.muted}`}>{programs.length ? 'No saved programs match these filters.' : 'Search above or add an opportunity below to begin comparing options.'}</p>}
     </section>
 
-    <details className={`${ui.panel} ${ui.section}`}><summary className="min-h-11 cursor-pointer py-1 font-display text-lg font-bold">Add an opportunity</summary><p className="mb-4 mt-3 text-sm text-muted">Use type msc_program, scholarship, or company_graduate_program. New scholarship and company records require a reviewed official sourceEvidence. Every stated fact needs its own reviewed HTTPS evidence. Missing facts stay unknown. Imports remain pending your review; automatic discovery for these types is disabled.</p><form action={importProgramAction} className={ui.stack}><label className={ui.formLabel}>Opportunity record JSON<textarea className={ui.textarea} name="programJson" maxLength={100000} required placeholder={'{"id":"...","type":"company_graduate_program","institution":"...","name":"...","country":"...","intake":"","sourceEvidence":{"sourceUrl":"https://...","checkedAt":"2026-11-11T00:00:00.000Z","excerpt":"...","uncertainty":"","verification":"reviewed"}}'}/></label><button className={`${ui.primaryButton} justify-self-start`} type="submit">Validate and save for review</button></form></details>
+    <details className={`${ui.panel} ${ui.section}`}><summary className="min-h-11 cursor-pointer py-1 font-display text-lg font-bold">Add an opportunity</summary><p className="mb-4 mt-3 text-sm text-muted">Use type msc_program, scholarship, or company_graduate_program. Include a reviewed official sourceEvidence for each record. Every stated fact needs its own reviewed HTTPS evidence. Missing facts stay unknown. Imports remain pending your review; eligibility is assessed only after approval.</p><form action={importProgramAction} className={ui.stack}><label className={ui.formLabel}>Opportunity record JSON<textarea className={ui.textarea} name="programJson" maxLength={100000} required placeholder={'{"id":"...","type":"company_graduate_program","institution":"...","name":"...","country":"...","intake":"","sourceEvidence":{"sourceUrl":"https://...","checkedAt":"2026-11-11T00:00:00.000Z","excerpt":"...","uncertainty":"","verification":"reviewed"}}'}/></label><button className={`${ui.primaryButton} justify-self-start`} type="submit">Validate and save for review</button></form></details>
   </main>;
 }

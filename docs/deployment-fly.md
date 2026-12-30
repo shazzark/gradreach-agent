@@ -21,7 +21,7 @@ Set the values in Fly secrets, using real values locally in place of the placeho
 fly secrets set MONGODB_URI='<atlas-connection-string>' MONGODB_DATABASE='<database-name>' AUTH_SECRET='<at-least-32-byte-random-secret>' AUTH_URL='https://<app-name>.fly.dev' AUTH_TRUST_HOST='true' RESEND_API_KEY='<resend-api-key>' AUTH_MAIL_FROM='<verified-sender-address>' --app <app-name>
 ```
 
-`MONGODB_DATABASE` is optional if the connection string selects the intended database. Production verification and password recovery require both `RESEND_API_KEY` and `AUTH_MAIL_FROM`; configure a sender verified with Resend. `EMAIL_FROM` is accepted when `AUTH_MAIL_FROM` is unset. Set `SEARCH_PROVIDER_API_KEY` for manual Brave discovery and optionally `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` for Gemini features:
+`MONGODB_DATABASE` is optional if the connection string selects the intended database. Verification, welcome and password recovery mail require `RESEND_API_KEY` and a verified sender in every environment. A missing or blank `AUTH_MAIL_FROM` falls back to `EMAIL_FROM`. Set `SEARCH_PROVIDER_API_KEY` for manual Brave discovery and optionally `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` for Gemini features.
 
 ```sh
 fly secrets set SEARCH_PROVIDER_API_KEY='<brave-api-key>' --app <app-name>
@@ -83,8 +83,9 @@ After recovery, verify both health URLs and the public home page before clearing
 ## Post-deployment smoke test
 
 1. Open `https://<app-name>.fly.dev` and request `https://<app-name>.fly.dev/api/health`; expect HTTP 200 and `{"ok":true}`.
-2. Register a test account, receive the verification email, verify it, sign in, and confirm an unauthenticated browser cannot access a workspace. Check recovery only with a test account and mailbox you control.
+2. Use the exact origin in `AUTH_URL` for sign-in. Redirect alternate hosts to that origin at the edge because a mismatched browser origin causes a 403 from `/api/account/login`. Register a test account, receive the verification email, verify it, sign in, and confirm an unauthenticated browser cannot access a workspace. Check recovery only with a test account and mailbox you control.
 3. Confirm no development authentication bypass is configured, sending is disabled, and no discovery or outreach scheduler worker is running. Inspect the Fly configuration, secret **names** (not values), running machines and logs.
-4. If Brave was configured, run only an explicitly authorized, bounded manual search and check its recorded source evidence. Do not claim live search works before this succeeds.
+4. If Brave was configured, confirm that the subscription includes Web Search, quota remains, and outbound HTTPS can reach Brave and official university sites. Use a test profile with a country and research interests. Only run an explicitly authorized bounded search. Inspect the run history, source links and check dates. Professor discovery and program discovery have separate result types. Do not claim live search works before this succeeds.
+5. In a test account, save a match and start a checklist. Reload Saved and Applications to confirm persistence. Check isolation in a second account. Verify a missing link returns 404 and that an anonymous private API request returns 401. The public recovery pages offer guidance, while the API responses carry the actual status codes.
 
 Back up MongoDB separately and establish monitoring and recovery procedures. A passing health check confirms only that the application can ping MongoDB; it does not validate email delivery, search, tenant isolation, or other application behavior.

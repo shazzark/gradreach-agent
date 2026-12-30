@@ -42,7 +42,7 @@ function actionRedirect(path: string, state: 'saved' | 'duplicate' | 'discovered
 }
 
 function handleActionFailure(error: unknown, path: string): never {
-  if (error instanceof Error && error.name === 'OwnerAccessDenied') throw new Error('Owner access is required');
+  if (error instanceof Error && error.name === 'OwnerAccessDenied') redirect('/recovery/session-expired');
   return actionRedirect(path, 'unavailable');
 }
 
@@ -169,9 +169,10 @@ export async function startManualSearchAction(form: FormData): Promise<{ runId?:
     });
     revalidatePath('/discovery');
     revalidatePath('/leads');
+    revalidatePath('/confirmed-professors');
     return response;
   } catch (error) {
-    if (error instanceof Error && error.name === 'OwnerAccessDenied') throw error;
+    if (error instanceof Error && error.name === 'OwnerAccessDenied') redirect('/recovery/session-expired');
     return { error: 'The search could not be started. Check the configured profile and provider.' };
   }
 }
@@ -245,6 +246,9 @@ export async function saveProfileAction(form: FormData): Promise<never> {
       await saveApplicantProfile({ repositories, edited });
     });
   } catch (error) { return handleActionFailure(error, '/profile'); }
+  revalidatePath('/workspace');
+  revalidatePath('/programs');
+  revalidatePath('/discovery');
   return actionRedirect('/profile');
 }
 
@@ -260,6 +264,7 @@ export async function importProgramAction(form: FormData): Promise<never> {
       duplicate = (await importAndAssessProgram({ repositories, profile, program })).duplicate;
     });
   } catch (error) { return handleActionFailure(error, '/programs'); }
+  revalidatePath('/workspace');
   return actionRedirect('/programs', duplicate ? 'duplicate' : 'saved');
 }
 
@@ -269,17 +274,21 @@ export async function reviewOpportunityAction(form: FormData): Promise<never> {
   if (decision !== 'approved' && decision !== 'rejected') return actionRedirect('/programs', 'unavailable');
   try { await withOwnerData((repositories) => reviewProgramOpportunity({ repositories, programId: id, decision })); }
   catch (error) { return handleActionFailure(error, '/programs'); }
+  revalidatePath('/workspace');
   return actionRedirect('/programs');
 }
 
 export async function discoverOpportunitiesAction(form: FormData): Promise<never> {
   const requestId = text(form, 'requestId');
   try {
+    const country = form.has('country') ? text(form, 'country') : '';
     await withOwnerData(async (repositories) => {
+      if (!process.env.SEARCH_PROVIDER_API_KEY?.trim()) throw new Error('Search is unavailable');
       const profile = await repositories.profiles.get('primary');
-      await runOpportunityDiscovery({ repositories, profile, provider: new BraveSearchProvider(), requestId });
+      await runOpportunityDiscovery({ repositories, profile, provider: new BraveSearchProvider(), requestId, country });
     });
   } catch (error) { return handleActionFailure(error, '/programs'); }
+  revalidatePath('/workspace');
   return actionRedirect('/programs', 'discovered');
 }
 
@@ -292,6 +301,7 @@ export async function reassessProgramAction(form: FormData): Promise<never> {
       await assessSavedProgram({ repositories, programId: id, profile });
     });
   } catch (error) { return handleActionFailure(error, '/programs'); }
+  revalidatePath('/workspace');
   return actionRedirect('/programs');
 }
 

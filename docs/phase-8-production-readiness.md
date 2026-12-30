@@ -1,5 +1,7 @@
 # Phase 8 — Script cleanup and production startup
 
+> Historical startup record. For the account website run `npm run build` and then `npm start` (`next start`). The custom server is gone. Only `ops:*` commands compile their CLI entry points via `npm run build:server`. See [the current Fly guide](deployment-fly.md).
+
 Closes audit items R10 (script sprawl plus a hardcoded `Canada` allowlist) and R12 (production
 startup depended on `node --experimental-strip-types`). No provider was called, no email was sent,
 no scheduler was started, and nothing was deployed by this work.

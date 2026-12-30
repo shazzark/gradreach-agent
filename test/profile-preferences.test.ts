@@ -45,3 +45,11 @@ test('preference form rejects removing the final saved value', () => {
   const form = new FormData();
   assert.throws(() => readProfilePreferenceList(form, 'targetCountry', 'countries'), /At least one/);
 });
+
+test('the last typed preference is included without an Add click and reviewed countries use canonical spelling', () => {
+  const form = new FormData();
+  for (const country of ['Belgium', 'BELGIUM', 'Holy See', '  japan  ']) form.append('targetCountry', country);
+  for (const interest of ['Privacy', 'privacy', 'AI, systems', '']) form.append('researchInterest', interest);
+  assert.deepEqual(readProfilePreferenceList(form, 'targetCountry', 'countries'), ['Belgium', 'Holy See', 'Japan']);
+  assert.deepEqual(readProfilePreferenceList(form, 'researchInterest', 'researchInterests'), ['Privacy', 'AI, systems']);
+});

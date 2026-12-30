@@ -582,3 +582,25 @@ test('an empty configured profile still pauses an open-web sweep without spendin
   assert.deepEqual(data.schedule.countries, []);
   assert.deepEqual(queries, []);
 });
+
+test('manual search records a matching exact-host professor for review without approval', async () => {
+  const data = fakeRepos([], DEFAULT_DISCOVERY_SCHEDULE);
+  const url = 'https://www.kurims.kyoto-u.ac.jp/people/ada';
+  const results: string[] = [];
+  const run = await runManualDiscovery({
+    repositories: { ...data.repositories, confirmedProfessors: { async upsert(value) {
+      results.push(value.officialProfileUrl);
+      assert.equal(value.localOwnerDecision, 'pending');
+      assert.equal(value.approved, false);
+      return 'inserted';
+    } } },
+    configuredCountries: ['Japan'], verifiedCountries: ['Japan'],
+    officialHostsByRegion: { Japan: [...OFFICIAL_HOSTS_BY_REGION.Japan] }, countryCodesByRegion: {},
+    provider: { async search() { return [{ title: 'Professor profile', url, excerpt: 'Research profile.' }]; } },
+    async fetchPage() {
+      return { url, html: '<h1>Dr Ada Lovelace</h1><p>Professor of Computing.</p><p>Dr Ada Lovelace researches distributed systems and network security for resilient systems.</p>' };
+    },
+  }, 'Japan');
+  assert.deepEqual(results, [url]);
+  assert.equal(run.counts.professorsSaved, 1);
+});
