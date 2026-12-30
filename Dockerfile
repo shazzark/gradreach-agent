@@ -6,14 +6,18 @@ WORKDIR /app
 
 FROM base AS build
 COPY package.json package-lock.json ./
-RUN npm ci --include=dev
+RUN --mount=type=secret,id=npm_ca \
+    if [ -f /run/secrets/npm_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/npm_ca; fi; \
+    npm ci --include=dev
 COPY . .
 # The repository may not contain public assets yet.
 RUN mkdir -p public && npm run build && npm run build:server && test -f dist/interfaces/web-server.js && rm -rf .next/cache
 
 FROM base AS production-dependencies
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && rm -rf node_modules/.cache
+RUN --mount=type=secret,id=npm_ca \
+    if [ -f /run/secrets/npm_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/npm_ca; fi; \
+    npm ci --omit=dev && rm -rf node_modules/.cache
 
 FROM base AS runtime
 ENV NODE_ENV=production
