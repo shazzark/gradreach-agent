@@ -18,8 +18,16 @@ Replace the placeholder `app` in `fly.toml` with that app name and choose the ne
 Set the values in Fly secrets, using real values locally in place of the placeholders. Do not put credentials into `fly.toml`, source control, issue comments, screenshots, or shared shell history; use your shell's secure input facilities where appropriate. Use a dedicated MongoDB database and a high-entropy `AUTH_SECRET` of at least 32 UTF-8 bytes.
 
 ```sh
-fly secrets set MONGODB_URI='<atlas-connection-string>' MONGODB_DATABASE='<database-name>' AUTH_SECRET='<at-least-32-byte-random-secret>' AUTH_URL='https://<app-name>.fly.dev' AUTH_TRUST_HOST='true' RESEND_API_KEY='<resend-api-key>' AUTH_MAIL_FROM='<verified-sender-address>' --app <app-name>
+fly secrets set MONGODB_URI='<atlas-connection-string>' MONGODB_DATABASE='<database-name>' AUTH_SECRET='<at-least-32-byte-random-secret>' AUTH_URL='https://<app-name>.fly.dev' NEXT_PUBLIC_SITE_URL='https://<app-name>.fly.dev' AUTH_TRUST_HOST='true' RESEND_API_KEY='<resend-api-key>' AUTH_MAIL_FROM='<verified-sender-address>' --app <app-name>
 ```
+
+For an existing app, stage the public origin before redeploying. Replace the example with your actual HTTPS origin and align `AUTH_URL` with it.
+
+```sh
+fly secrets set NEXT_PUBLIC_SITE_URL='https://<app-name>.fly.dev' --stage --app <app-name>
+```
+
+`NEXT_PUBLIC_SITE_URL` is public and controls canonical URLs, social previews, crawler links and the sitemap. Use the custom domain if that is your canonical site. Omit paths, queries, fragments and credentials. The server reads the value at runtime and falls back to `AUTH_URL`.
 
 `MONGODB_DATABASE` is optional if the connection string selects the intended database. Verification, welcome and password recovery mail require `RESEND_API_KEY` and a verified sender in every environment. A missing or blank `AUTH_MAIL_FROM` falls back to `EMAIL_FROM`. Set `SEARCH_PROVIDER_API_KEY` for manual Brave discovery and optionally `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` for Gemini features.
 
@@ -67,7 +75,7 @@ node -e "fetch('http://127.0.0.1:3000/api/health').then(async r => { console.log
 
 Exit the SSH session when finished. Check Atlas networking, TLS, credentials and the selected database if the health endpoint returns 503. Health responses contain only a boolean and do not diagnose the underlying MongoDB failure.
 
-If startup logs say `tsc: not found` while running `npm run start`, check that the deployed image was built from the current `main` commit and that the machine has no stale command or entrypoint override. Older revisions compiled a custom server at startup; the current image starts Next.js directly without compiling on the machine, using the `PORT` environment variable. Inspect the machine configuration with `fly machine status <machine-id> --app <app-name>` and review any custom overrides before redeploying. Do not install development dependencies on the running machine as a workaround.
+If startup logs say `tsc: not found` while running `npm run start`, check that the deployed image was built from the current `main` commit and that the machine has no stale command or entrypoint override. Docker now runs `npm run build` and `npm run build:server` in its build stage. Its runtime command and `npm start` both run `node dist/interfaces/web-server.js`. This precompiled launcher starts Next.js in production on `0.0.0.0:$PORT` without the TypeScript compiler. Inspect the machine configuration with `fly machine status <machine-id> --app <app-name>` and review any custom overrides before redeploying. Do not install development dependencies on the running machine as a workaround.
 
 ## Custom domain and hosting outages
 
@@ -82,6 +90,8 @@ After recovery, verify both health URLs and the public home page before clearing
 
 ## Post-deployment smoke test
 
+**After the Docker startup fix**, re-check the effective Resend sender. A nonblank `AUTH_MAIL_FROM` takes precedence over `EMAIL_FROM`. Confirm that the exact sender domain or subdomain is verified in the same Resend team as the API key, then check delivery to a mailbox you control. See [Diagnose account mail](#diagnose-account-mail).
+
 1. Open `https://<app-name>.fly.dev` and request `https://<app-name>.fly.dev/api/health`; expect HTTP 200 and `{"ok":true}`.
 2. Use the exact origin in `AUTH_URL` for sign-in. Redirect alternate hosts to that origin at the edge because a mismatched browser origin causes a 403 from `/api/account/login`. Register a test account, receive the verification email, verify it, sign in, and confirm an unauthenticated browser cannot access a workspace. Check recovery only with a test account and mailbox you control.
 3. Confirm no development authentication bypass is configured, sending is disabled, and no discovery or outreach scheduler worker is running. Inspect the Fly configuration, secret **names** (not values), running machines and logs.
@@ -89,3 +99,25 @@ After recovery, verify both health URLs and the public home page before clearing
 5. In a test account, save a match and start a checklist. Reload Saved and Applications to confirm persistence. Check isolation in a second account. Verify a missing link returns 404 and that an anonymous private API request returns 401. The public recovery pages offer guidance, while the API responses carry the actual status codes.
 
 Back up MongoDB separately and establish monitoring and recovery procedures. A passing health check confirms only that the application can ping MongoDB; it does not validate email delivery, search, tenant isolation, or other application behavior.
+
+## Verify public indexing
+
+1. Open `/robots.txt`, `/sitemap.xml` and `/llms.txt` in a signed-out browser on the canonical live URL. Check HTTP 200, the production origin and a sitemap containing only `/`, `/privacy` and `/terms`. Inspect the landing page canonical and social preview URLs. Validate its JSON-LD with Schema.org’s validator and compare the FAQ and HowTo content with the visible text.
+2. Inspect the first response with `curl.exe -sS -D - -o NUL https://<hostname>/workspace` in PowerShell. Repeat for `/discovery/runs/example`, `/sign-in`, `/verify-email`, `/forgot-password`, `/reset-password`, `/recovery/offline` and `/api/health`. Expect `X-Robots-Tag: noindex, nofollow`, including on redirects and health failures. Private HTML pages also use noindex metadata. Robots rules are crawler guidance only. Keep authentication and authorization in place.
+3. In Google Search Console add a **URL-prefix** property for the exact HTTPS origin. In Bing Webmaster Tools add the same site. Select **HTML tag** for each and copy only its verification content value into private deployment settings. To use this method, configure the home page’s generated Next metadata to read those settings into `verification.google` and `verification.other['msvalidate.01']`, respectively, then redeploy. This optional wiring is not included. Check the rendered home page head for each tag, click **Verify** in both consoles and keep the tags available for re-verification. Never commit actual verification tokens. Alternatively, use the providers’ DNS verification instructions without changing app code.
+4. In each console open **Sitemaps** and submit `https://<hostname>/sitemap.xml`. If Google pre-fills the origin, enter just `sitemap.xml`. Inspect the home page URL and check sitemap processing and indexing reports after crawling. Verification does not guarantee indexing or rich results.
+
+## Local release checks
+
+Build both outputs and start the compiled server using the commands in the README. In a second terminal with the same public origin and port settings run `node scripts/check-public-site.mjs`. It contacts loopback only. It checks redirects, indexing headers, health response shape, public access without session cookies, canonical and social tags, image dimensions and agreement between visible copy and structured data.
+
+The Docker build accepts an optional BuildKit secret named `npm_ca` for environments that require an approved additional CA certificate to access the npm registry. It is mounted only during dependency installation. Ordinary Fly builds do not need it. Never disable certificate verification.
+
+Local performance targets are LCP at or below 2.5 seconds and CLS at or below 0.1. A production build measured with Chromium PerformanceObserver over loopback, one navigation per viewport with no CPU or network throttling, gave these results.
+
+| Viewport | Largest Contentful Paint | Cumulative Layout Shift |
+|---|---:|---:|
+| 390 × 844 | 1,432 ms | 0 |
+| 1440 × 900 | 368 ms | 0 |
+
+These are lab samples. Check the deployed origin with PageSpeed Insights and monitor field data before drawing conclusions about real users.

@@ -22,10 +22,11 @@ npm install
 npm run typecheck
 npm test
 npm run build
+npm run build:server
 npm run dev
 ```
 
-`npm run dev` and `npm start` use Next.js. Run `npm run build` before `npm start`. Configure the deployment's `PORT` and `HOSTNAME` as needed. The `ops:*` commands compile their own server entry points before running.
+Use `npm run dev` for development. For production, run `npm run build` and `npm run build:server` before `npm start`. The compiled launcher runs Next.js on `0.0.0.0` using `PORT` (default 3000). Docker builds both outputs before startup. For local testing of an existing Next build, `npm run start:local` recompiles the launcher first. The `ops:*` commands compile their own server entry points before running.
 
 For the web-only Fly.io configuration and deployment checklist, see [the Fly.io runbook](docs/deployment-fly.md). The deployment has not yet been verified against live services.
 
@@ -44,6 +45,12 @@ Copy `.env.example` to an ignored `.env` for local settings. Process environment
 - `GRADREACH_DISCOVERY_SCHEDULER_ENABLED` and `OUTREACH_SENDING_ENABLED` remain explicit opt-ins for the discovery and legacy outreach workers. Keep both disabled until their target and credentials have been reviewed.
 
 Registration and password recovery use short-lived, single-use email codes. Auth.js sessions are checked against the account's token version. A password reset or logout increments that version to invalidate existing sessions. Login rate limits and audit events are stored in MongoDB. An email address verified this way confirms mailbox access only.
+
+## Public indexing
+
+Set `NEXT_PUBLIC_SITE_URL` in Fly secrets to the canonical HTTPS origin, without a path or query. It falls back to `AUTH_URL`. After deployment, check `/robots.txt`, `/llms.txt`, `/sitemap.xml` and the landing page structured data. Only `/`, `/privacy` and `/terms` belong in the sitemap. Private, authentication, recovery and API routes are intentionally noindexed.
+
+In Google Search Console and Bing Webmaster Tools, add the canonical site, verify ownership with each provider’s meta tag or DNS instructions, then submit the full HTTPS sitemap URL under **Sitemaps**. Follow the [verification guide](docs/deployment-fly.md#verify-public-indexing) and keep verification tokens out of Git.
 
 ## From a profile to an application
 

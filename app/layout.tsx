@@ -1,15 +1,28 @@
+import localFont from 'next/font/local';
+import { connection } from 'next/server';
+import { pages, siteUrl } from '../src/web/seo/site.ts';
 import type { Metadata } from 'next';
 import { ConnectionNotice } from '../src/web/recovery-panel.tsx';
 import './globals.css';
 
-export const metadata: Metadata = {
-  title: { default: 'GradReach | Evidence-led graduate research', template: '%s | GradReach' },
-  description: 'Evidence-led graduate research and carefully reviewed outreach in a private owner workspace.',
-  robots: { index: false, follow: false },
-  applicationName: 'GradReach',
-  manifest: '/manifest.webmanifest',
-};
+const geist = localFont({
+  src: '../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2',
+  display: 'swap', variable: '--font-geist', weight: '100 900',
+});
+export const viewport = { themeColor: '#176c55' };
+
+export async function generateMetadata(): Promise<Metadata> {
+  await connection();
+  return {
+    metadataBase: new URL(siteUrl()),
+    title: { default: 'GradReach | Find international MSc programs', template: '%s | GradReach' },
+    description: pages['/'].description,
+    robots: { index: false, follow: false },
+    applicationName: 'GradReach',
+    manifest: '/manifest.webmanifest',
+  };
+}
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body><ConnectionNotice/>{children}</body></html>;
+  return <html lang="en" className={geist.variable}><body><ConnectionNotice/>{children}</body></html>;
 }
