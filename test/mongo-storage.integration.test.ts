@@ -1,3 +1,6 @@
+import { runManualDiscovery } from '../src/application/automatic-discovery.ts';
+import { acceptDiscoveredProfessorLead } from '../src/application/discovery-lead-review.ts';
+import { OFFICIAL_HOSTS_BY_REGION } from '../src/config/official-host-allowlist.ts';
 import { loadMatchFeed } from '../src/web/journey-model.ts';
 import { saveApplicantProfile } from '../src/web/owner-workflows.ts';
 import { readProfilePreferenceList } from '../src/application/profile-preferences.ts';
@@ -74,7 +77,7 @@ function sampleAssessment(assessedAt: string): ProgramAssessment {
 
 test('Mongo profile, candidate, program, assessment and scheduler repositories preserve storage boundaries', {
   skip: !mongoUri ? 'Set MONGODB_TEST_URI and opt in with RUN_MONGODB_INTEGRATION=true (npm run test:mongodb) to run MongoDB integration checks' : false,
-}, async () => {
+}, async (t) => {
   assertMongoTestUri(mongoUri!);
 
   const client = new MongoClient(mongoUri!);
@@ -367,27 +370,134 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     assert.equal(opportunityRunJson.includes('private query'), false);
     assert.equal(opportunityRunJson.includes('secret token'), false);
 
+    stage = 'account_professor_search_and_review';
+    const professorAccount = createUserRepositories(db, 'professor-workflow');
+    await professorAccount.profiles.save('primary', edited);
+    const preferencesFromDb = await professorAccount.profiles.get('primary');
+    assert.ok(preferencesFromDb);
+    const professorUrl = 'https://www.kurims.kyoto-u.ac.jp/people/ada';
+    const searchProfessor = () => runManualDiscovery({
+      repositories: {
+        candidates: professorAccount.candidates, profile: professorAccount.profiles,
+        schedule: professorAccount.discoverySchedule, runs: professorAccount.discoveryRuns,
+        checks: professorAccount.discoveryChecks, confirmedProfessors: professorAccount.confirmedProfessors,
+      },
+      configuredCountries: preferencesFromDb.applicant.target.countries,
+      verifiedCountries: Object.keys(OFFICIAL_HOSTS_BY_REGION),
+      officialHostsByRegion: { Japan: [...OFFICIAL_HOSTS_BY_REGION.Japan] }, countryCodesByRegion: {},
+      provider: { async search() {
+        return [professorUrl, 'https://unreviewed.invalid/profile'].map(url => ({ title: 'Professor profile', url, excerpt: 'Research profile.' }));
+      } },
+      async fetchPage(url) {
+        assert.equal(url, professorUrl);
+        return { url, html: '<h1>Dr Ada Lovelace</h1><p>Professor of Computing.</p><p>Dr Ada Lovelace researches distributed systems and network security for resilient systems.</p>' };
+      },
+    }, 'Japan');
+    const professorStart = performance.now();
+    const first = await searchProfessor();
+    const professorMs = Math.round(performance.now() - professorStart);
+    assert.ok('id' in first && first.id);
+    assert.equal(first.counts.professorsSaved, 1);
+    assert.equal(first.counts.rejections, 1);
+    assert.equal(first.counts.pageFetches, 1);
+    const [lead] = await professorAccount.candidates.list();
+    assert.ok(lead);
+    const reviewedLead = acceptDiscoveredProfessorLead(lead);
+    await professorAccount.candidates.save(reviewedLead);
+    const again = await searchProfessor();
+    assert.equal(again.counts.duplicates, 1);
+    assert.equal(again.counts.saved, 0);
+    const freshClient = new MongoClient(mongoUri!);
+    try {
+      const workspace = createUserRepositories(freshClient.db(), 'professor-workflow');
+      const other = createUserRepositories(freshClient.db(), 'other-applicant');
+      const history = await workspace.discoveryRuns.get(first.id);
+      assert.equal(history?.state, 'completed');
+      assert.equal((await workspace.confirmedProfessors.list()).length, 1);
+      const leads = await workspace.candidates.list();
+      assert.equal(leads.length, 1);
+      assert.deepEqual(leads[0]?.discoveryReview, reviewedLead.discoveryReview);
+      assert.equal(leads[0]?.approvedForSending, false);
+      assert.equal(await other.discoveryRuns.get(first.id), undefined);
+      assert.equal(await other.candidates.get(lead.id), undefined);
+      assert.deepEqual(await other.confirmedProfessors.list(), []);
+      t.diagnostic(JSON.stringify({ fixture: 'professor', elapsedMs: professorMs, counts: history?.counts,
+        reasons: history?.resultDiagnostics?.map(item => item.reason), repeatDuplicates: again.counts.duplicates }));
+    } finally {
+      await freshClient.close();
+    }
+
     stage = 'account_program_discovery_and_review';
     const account = createUserRepositories(db, 'program-workflow');
     const programPreferences = structuredClone(profile);
     programPreferences.applicant.target.countries = ['Belgium'];
     programPreferences.applicant.target.researchInterests = ['distributed systems'];
     await account.profiles.save('primary', programPreferences);
-    const discovered = await runOpportunityDiscovery({
-      repositories: account, profile: programPreferences, country: 'Belgium', requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    const mscUrl = 'https://www.ugent.be/msc';
+    const grantUrl = 'https://erasmus-plus.ec.europa.eu/grant';
+    const search = async (requestId: string) => runOpportunityDiscovery({
+      repositories: account, profile: await account.profiles.get('primary'), requestId,
       now: () => new Date('2027-01-10T09:00:00Z'),
-      provider: { async search() { return [{ title: 'Search title', excerpt: '', url: 'https://www.ugent.be/msc' }]; } },
-      fetchPage: async url => ({ url, html: '<h1>MSc Computing</h1><p>Study distributed systems. Apply online using the graduate portal.</p>' }),
+      provider: { async search(query) {
+        const urls = query.includes('site:www.ugent.be') ? [mscUrl, 'https://unreviewed.invalid/msc']
+          : query.includes('site:erasmus-plus.ec.europa.eu') ? [grantUrl] : [];
+        return urls.map(url => ({ title: 'Search title', excerpt: '', url }));
+      } },
+      fetchPage: async url => ({ url, html: url === mscUrl
+        ? '<h1>MSc Computing</h1><p>Study distributed systems. Apply online using the graduate portal.</p>'
+        : '<h1>Computing scholarship</h1><p>Funding for distributed systems in Belgium. Apply online using the scholarship portal.</p>' }),
     });
-    assert.equal(discovered.counts.saved, 1);
+    const start = performance.now();
+    const discovered = await search('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    const elapsedMs = Math.round(performance.now() - start);
+    assert.deepEqual(discovered.counts, {
+      searches: 4, results: 3, pagesFetched: 2, interestMatches: 2, saved: 2, duplicates: 0, rejected: 1, failures: 0,
+    });
+    assert.ok(discovered.sources.some(source => source.stopReasons.includes('unverified_result_host')));
     assert.equal((await account.opportunityDiscoveryRuns.list())[0]?.sources.length, 4);
-    const opportunity = (await account.opportunities.list())[0]!;
-    assert.equal(opportunity.applicationInstructions?.evidence.verification, 'unreviewed');
-    assert.equal(await bob.opportunities.get(opportunity.id), undefined);
-    await reviewProgramOpportunity({ repositories: account, programId: opportunity.id, decision: 'approved' });
-    assert.equal((await account.opportunities.get(opportunity.id))?.applicationInstructions?.evidence.verification, 'reviewed');
-    assert.equal((await account.assessments.latest(opportunity.id))?.overall, 'unclear');
     assert.equal(await account.discoverySchedule.reserveSearch('2027-01-10', 0, 4), false);
+    const matches = await account.opportunities.list();
+    assert.deepEqual(matches.map(item => item.type).sort(), ['msc_program', 'scholarship']);
+    for (const opportunity of matches) {
+      assert.equal(opportunity.applicationInstructions?.evidence.verification, 'unreviewed');
+      assert.equal(await bob.opportunities.get(opportunity.id), undefined);
+      await assert.rejects(bob.journey.update(opportunity.id, 'save'), /unavailable/);
+      await reviewProgramOpportunity({ repositories: account, programId: opportunity.id, decision: 'approved' });
+      assert.equal((await account.opportunities.get(opportunity.id))?.applicationInstructions?.evidence.verification, 'reviewed');
+      assert.equal((await account.assessments.latest(opportunity.id))?.overall, opportunity.type === 'msc_program' ? 'unclear' : undefined);
+      await account.journey.update(opportunity.id, 'save');
+      await account.journey.update(opportunity.id, 'start');
+      await account.journey.update(opportunity.id, 'check', 'documents');
+    }
+
+    stage = 'account_opportunity_repeat_and_reload';
+    const repeat = await search('cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+    assert.equal(repeat.counts.saved, 0);
+    assert.equal(repeat.counts.duplicates, 2);
+    assert.deepEqual(await bob.opportunityDiscoveryRuns.list(), []);
+    assert.deepEqual(await bob.journey.list(), []);
+    const reader = new MongoClient(mongoUri!);
+    try {
+      await reader.connect();
+      const restoredAccount = createUserRepositories(reader.db(db.databaseName), 'program-workflow');
+      const history = await restoredAccount.opportunityDiscoveryRuns.list();
+      assert.deepEqual(history.find(run => run.id === discovered.id)?.counts, discovered.counts);
+      assert.deepEqual(history.find(run => run.id === repeat.id)?.counts, repeat.counts);
+      const restoredFeed = await loadMatchFeed(restoredAccount);
+      assert.deepEqual(restoredFeed.items.map(item => item.source).sort(), [grantUrl, mscUrl]);
+      assert.equal(restoredFeed.progress.length, 2);
+      for (const item of restoredFeed.items) {
+        assert.equal(item.instructions?.reviewed, true);
+        assert.deepEqual(item.interests, ['distributed systems']);
+        assert.equal(item.funding, item.kind === 'scholarship');
+        assert.deepEqual(restoredFeed.progress.find(record => record.id === item.id),
+          { id: item.id, saved: true, started: true, done: ['documents'] });
+      }
+    } finally {
+      await reader.close();
+    }
+    t.diagnostic(JSON.stringify({ fixture: 'program-and-funding', elapsedMs, counts: discovered.counts,
+      reasons: discovered.sources.map(source => source.stopReasons), repeatDuplicates: repeat.counts.duplicates }));
 
     stage = 'discovery_incremental_restart_storage';
     const interruptedRun = {

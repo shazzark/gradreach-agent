@@ -1,3 +1,4 @@
+import { opportunityElapsed, opportunityRunSummary } from '../src/web/opportunity-run-summary.ts';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -45,6 +46,8 @@ test('opportunity discovery uses official source pages, matches any saved intere
     fetchPage: async () => ({ url: 'https://eng.kuleuven.be/programmes/systems', html: '<html><title>Systems MSc | KU Leuven</title><h1>Systems MSc</h1><p>Research explores distributed systems. Deadline and funding are not stated.</p></html>' }),
   });
   assert.equal(requests, 4);
+  assert.match(opportunityRunSummary(result), /Saved for review: 1/);
+  assert.equal(opportunityElapsed(result), ' · 0 ms');
   assert.equal(result.counts.saved, 1);
   assert.equal(fixture.records.length, 1);
   const saved = fixture.records[0] as Record<string, unknown>;
@@ -76,6 +79,7 @@ test('opportunity discovery rejects unverified hosts and does not retry a failed
   assert.equal(fetches, 0);
   assert.equal(result.counts.failures, 4);
   assert.equal(result.state, 'failed');
+  assert.equal(opportunityRunSummary(result), 'The search service failed. Try again later.');
   assert.equal(JSON.stringify(result).includes('secret token'), false);
   assert.equal(JSON.stringify(result).includes('raw provider payload'), false);
 });
@@ -101,6 +105,7 @@ test('already-saved official source is recorded as a duplicate instead of anothe
     now: () => new Date('2026-11-11T09:00:00Z'),
     fetchPage: async () => ({ url: 'https://eng.kuleuven.be/programmes/systems', html: '<h1>Systems MSc</h1><p>Research explores distributed systems.</p>' }),
   });
+  assert.match(opportunityRunSummary(result), /already in your library/);
   assert.equal(result.counts.duplicates, 1);
   assert.equal(result.counts.saved, 0);
   assert.equal(fixture.records.length, 0);
@@ -143,6 +148,7 @@ test('opportunity lookup validates country and stops at the shared budget with b
   assert.equal(calls, 3);
   assert.equal(result.state, 'partial');
   assert.ok(result.stopReasons.includes('budget_exhausted'));
+  assert.match(opportunityRunSummary(result), /daily search budget/);
   assert.equal(result.sources.filter(source => source.source === 'scholarship').length, 2);
   assert.ok(released);
 });
@@ -159,4 +165,17 @@ test('how-to-apply text is dated unreviewed evidence from the fetched page, neve
   assert.deepEqual((fixture.records[0] as Record<string, unknown>).applicationInstructions, {
     summary: text, evidence: { sourceUrl: 'https://www.ugent.be/msc', checkedAt: '2027-01-01T01:00:00.000Z', excerpt: text, uncertainty: '', verification: 'unreviewed' },
   });
+});
+
+test('a successful empty opportunity search is distinct from partial provider failure', async () => {
+  let requests = 0;
+  const provider: SearchProvider = { async search() {
+    if (++requests === 5) throw new Error('private upstream content');
+    return [];
+  } };
+  const run = () => runOpportunityDiscovery({
+    repositories: harness(provider).repositories, provider, profile, requestId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+  });
+  assert.match(opportunityRunSummary(await run()), /No results came back/);
+  assert.equal(opportunityRunSummary(await run()), 'Some searches failed. Try again later.');
 });

@@ -32,13 +32,15 @@ function safeId(value: string): string {
   return value;
 }
 
-function actionRedirect(path: string, state: 'saved' | 'duplicate' | 'discovered' | 'unavailable' = 'saved'): never {
+function actionRedirect(path: string, state: 'saved' | 'duplicate' | 'discovered' | 'unavailable' = 'saved', runId?: string): never {
   revalidatePath(path);
   if (state === 'saved' || state === 'discovered') publishJobProgress({
     jobId: `ws_${randomUUID().replaceAll('-', '')}`,
     kind: 'workspace', state: 'completed', stage: 'completed', updatedAt: new Date().toISOString(),
   });
-  redirect(`${path}?state=${state}`);
+  const query = new URLSearchParams({ state });
+  if (runId) query.set('run', runId);
+  redirect(`${path}?${query}`);
 }
 
 function handleActionFailure(error: unknown, path: string): never {
@@ -280,16 +282,18 @@ export async function reviewOpportunityAction(form: FormData): Promise<never> {
 
 export async function discoverOpportunitiesAction(form: FormData): Promise<never> {
   const requestId = text(form, 'requestId');
+  let runId: string;
   try {
     const country = form.has('country') ? text(form, 'country') : '';
-    await withOwnerData(async (repositories) => {
+    runId = await withOwnerData(async (repositories) => {
       if (!process.env.SEARCH_PROVIDER_API_KEY?.trim()) throw new Error('Search is unavailable');
       const profile = await repositories.profiles.get('primary');
-      await runOpportunityDiscovery({ repositories, profile, provider: new BraveSearchProvider(), requestId, country });
+      const run = await runOpportunityDiscovery({ repositories, profile, provider: new BraveSearchProvider(), requestId, country });
+      return run.id;
     });
   } catch (error) { return handleActionFailure(error, '/programs'); }
   revalidatePath('/workspace');
-  return actionRedirect('/programs', 'discovered');
+  return actionRedirect('/programs', 'discovered', runId);
 }
 
 export async function reassessProgramAction(form: FormData): Promise<never> {
