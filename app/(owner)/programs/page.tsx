@@ -11,13 +11,14 @@ import { discoverOpportunitiesAction, importProgramAction, reassessProgramAction
 import { getOwnerWorkspace, withOwnerData } from '../../../src/web/owner-data.ts';
 import { linkedMscProgramEvidence } from '../../../src/application/program-page-evidence.ts';
 import { LinkedMscPages } from '../../../src/web/linked-msc-pages.tsx';
-import { assessOpportunityFit, assessProgram } from '../../../src/domain/program-assessment.ts';
+import { assessOpportunityFit, assessProgram, scholarshipChecks } from '../../../src/domain/program-assessment.ts';
 import { previewSavedExcerpt } from '../../../src/web/lead-card-view.ts';
 import { safeOfficialSourceUrl } from '../../../src/web/safe-source-url.ts';
 import { ui } from '../../../src/web/ui-classes.ts';
 
 export const metadata: Metadata = { title: { absolute: 'GradReach | Programs' } };
 
+const status = { eligible: 'Met', ineligible: 'Not met', unclear: 'Unknown' };
 const facts = ['admissions', 'english', 'tuition', 'funding', 'intake', 'deadline'] as const;
 
 export default async function ProgramsPage({ searchParams }: { searchParams: Promise<{ country?: string; outcome?: string; q?: string; state?: string; run?: string }> }) {
@@ -100,6 +101,7 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
       {visiblePrograms.length ? <div className={ui.list}>{visiblePrograms.map((program) => {
         const type = program.type ?? 'msc_program';
         const result = program.reviewStatus === 'approved' ? latest.get(program.id) : undefined;
+        const award = scholarshipChecks(program, profile);
         const fit = assessOpportunityFit(program, profile);
         return <article id={'program-' + program.id} className={`${ui.panel} min-w-0 scroll-mt-36`} key={program.id}>
           <div className={ui.cardTopline}><div className="min-w-0"><p className={ui.eyebrow}>{program.institution}</p><h3 className="mb-0 mt-1 break-words font-display text-lg font-bold">{program.name}</h3></div><span className={ui.status}>{program.reviewStatus ?? 'pending review'}</span></div>
@@ -114,8 +116,23 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
           {program.compensation ? <p className="text-sm">Compensation: {program.compensation.summary} (<a className="text-green underline" href={safeOfficialSourceUrl(program.compensation.evidence.sourceUrl) ?? undefined}>source</a>)</p> : null}
           {program.deadline ? <p className="text-sm">Deadline stated by source: {program.deadline.date.slice(0, 10)} (<a className="text-green underline" href={safeOfficialSourceUrl(program.deadline.evidence.sourceUrl) ?? undefined}>source</a>)</p> : null}
           <p className="mb-0 mt-2 text-sm"><strong>Evidence fit:</strong> {fit.outcome.replaceAll('_', ' ')}. {fit.reasons.join(' ')}</p>
-          <p className="mb-0 mt-2 text-sm"><strong>Eligibility status:</strong> {result?.overall ?? 'unclear'}{program.reviewStatus !== 'approved' ? ' (your review required)' : ''}</p>
-          {result ? <details className="mt-4 rounded-xl border border-line bg-paper px-4"><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold">Assessment reasons and source evidence</summary><div className="grid min-w-0 grid-cols-1 gap-3 pb-4 sm:grid-cols-2 xl:grid-cols-3">{facts.map((field) => <section className="min-w-0 rounded-xl border border-line bg-white p-3.5" key={field}><h4 className="mb-2 mt-0 break-words font-display text-sm font-bold capitalize">{field} <span className="font-mono text-xs font-medium text-muted">· {result[field].outcome}</span></h4><ul className="my-2 list-disc space-y-1 pl-5 text-sm text-muted">{result[field].reasons.map((reason, index) => <li className="break-words" key={index}>{reason}</li>)}</ul>{result[field].evidence.map((item, index) => { const href = safeOfficialSourceUrl(item.sourceUrl); return <div className="mt-3 border-t border-line pt-3 text-sm" key={index}>{href ? <a className="break-all font-semibold text-green underline underline-offset-4" href={href} target="_blank" rel="noopener noreferrer">{href}</a> : <span className="text-muted">Official source unavailable</span>}<p className="mb-1 mt-2 break-words text-muted">Checked {item.checkedAt.slice(0, 10)}</p><p className="mb-0 break-words">{previewSavedExcerpt(item.excerpt)}</p>{item.excerpt.length > 260 ? <details className="mt-2"><summary className="min-h-11 cursor-pointer py-2 text-xs font-semibold">Show full saved excerpt</summary><p className="break-words">{item.excerpt}</p></details> : null}</div>; })}</section>)}</div></details> : <p className="mb-0 mt-4 rounded-xl bg-paper p-3 text-sm text-muted">No assessment is saved for this program yet.</p>}
+          {award && <section className="my-4 rounded-xl bg-paper p-4 text-sm">
+            <h4 className="font-bold">Scholarship requirements</h4>
+            <p>These checks cover the recorded criteria. Confirm all terms with the provider before applying.</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {Object.entries(award).map(([label, check]) => <div key={label} className="rounded-lg bg-white p-3">
+                <strong>{label} · {status[check.outcome]}</strong>
+                <p className="text-muted">{check.reasons.join(' ')}</p>
+                {check.evidence.map((source, index) => <div key={index}>
+                  <blockquote className="my-2 break-words">{source.excerpt}</blockquote>
+                  <a className="text-green underline" href={safeOfficialSourceUrl(source.sourceUrl)} target="_blank" rel="noopener noreferrer">Source checked {source.checkedAt.slice(0, 10)} ↗</a>
+                </div>)}
+              </div>)}
+            </div>
+            <a className="mt-3 inline-block text-green underline" href="/profile">Update your profile</a>
+          </section>}
+          {result && <p className="mt-3 text-sm"><strong>Recorded criteria · {status[result.overall]}</strong> · Includes funding preferences and budget. This is not an admission decision.</p>}
+          {result ? <details className="mt-4 rounded-xl border border-line bg-paper px-4"><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold">Assessment reasons and source evidence</summary><div className="grid min-w-0 grid-cols-1 gap-3 pb-4 sm:grid-cols-2 xl:grid-cols-3">{facts.map((field) => <section className="min-w-0 rounded-xl border border-line bg-white p-3.5" key={field}><h4 className="mb-2 mt-0 break-words font-display text-sm font-bold capitalize">{field} <span className="font-mono text-xs font-medium text-muted">· {status[result[field].outcome]}</span></h4><ul className="my-2 list-disc space-y-1 pl-5 text-sm text-muted">{result[field].reasons.map((reason, index) => <li className="break-words" key={index}>{reason}</li>)}</ul>{result[field].evidence.map((item, index) => { const href = safeOfficialSourceUrl(item.sourceUrl); return <div className="mt-3 border-t border-line pt-3 text-sm" key={index}>{href ? <a className="break-all font-semibold text-green underline underline-offset-4" href={href} target="_blank" rel="noopener noreferrer">{href}</a> : <span className="text-muted">Official source unavailable</span>}<p className="mb-1 mt-2 break-words text-muted">Checked {item.checkedAt.slice(0, 10)}</p><p className="mb-0 break-words">{previewSavedExcerpt(item.excerpt)}</p>{item.excerpt.length > 260 ? <details className="mt-2"><summary className="min-h-11 cursor-pointer py-2 text-xs font-semibold">Show full saved excerpt</summary><p className="break-words">{item.excerpt}</p></details> : null}</div>; })}</section>)}</div></details> : program.reviewStatus === 'pending' && type !== 'company_graduate_program' ? <p className="my-3 text-sm text-muted">Review the source before comparing requirements.</p> : null}
           <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">{program.sourceEvidence?.uncertainty ? <p className={ui.warning}>{program.sourceEvidence.uncertainty}</p> : program.reviewStatus !== 'approved' ? <form action={reviewOpportunityAction}><input type="hidden" name="programId" value={program.id}/><input type="hidden" name="decision" value="approved"/><button className={ui.secondaryButton} type="submit" disabled={!program.sourceEvidence || Boolean(program.sourceEvidence.uncertainty.trim())}>Review and approve</button></form> : null}{program.reviewStatus !== 'rejected' ? <form action={reviewOpportunityAction}><input type="hidden" name="programId" value={program.id}/><input type="hidden" name="decision" value="rejected"/><button className={ui.secondaryButton} type="submit">Reject</button></form> : null}{type === 'msc_program' && program.reviewStatus === 'approved' ? <form action={reassessProgramAction}><input type="hidden" name="programId" value={program.id}/><button className={ui.secondaryButton} type="submit">Reassess against current profile</button></form> : null}</div>
         </article>;
       })}</div> : <p className={`${ui.panel} ${ui.muted}`}>{programs.length ? 'No saved programs match these filters.' : 'Search above or add an opportunity below to begin comparing options.'}</p>}

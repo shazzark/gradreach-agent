@@ -108,7 +108,7 @@ export async function reviewProgramOpportunity(input: {
     if ((reviewed.type ?? 'msc_program') === 'msc_program') {
       const profile = await input.repositories.profiles.get('primary');
       if (profile) {
-        const assessment = assessProgram({ program: reviewed, profile, ...(input.reviewedAt ? { assessedAt: input.reviewedAt } : {}) });
+        const assessment = assessProgram({ program: { ...reviewed, reviewStatus: 'approved' }, profile, ...(input.reviewedAt ? { assessedAt: input.reviewedAt } : {}) });
         await input.repositories.assessments.save(assessment);
         eligibilityStatus = assessment.overall;
       }
