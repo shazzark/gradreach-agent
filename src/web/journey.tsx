@@ -152,6 +152,8 @@ export function Journey({ selected, requestId, interests, configured, items, pro
               <p>Verify the dates and requirements directly with the institution before sharing any information.</p>
               {source && <a className="font-semibold underline" href={source} rel="noreferrer">Check source</a>}
             </div>}
+            {!item.unverified && !item.rejected && item.kind !== 'company_graduate_program' &&
+              <a href={`/programs#program-${encodeURIComponent(item.id)}`} className="text-sm font-semibold text-green underline">Review requirements and funding →</a>}
             <p className="my-4 border-l-2 border-green pl-3 text-sm">{item.rejected ? 'Rejected during review.' : item.reason}</p>
             {!item.unverified && <ApplicationSteps instructions={item.instructions} documents={item.documents} quotedRoute={item.quotedRoute}/>}
             {entry?.started && <fieldset disabled={pending || item.rejected} className="grid gap-2 rounded-xl bg-paper p-4 text-sm">

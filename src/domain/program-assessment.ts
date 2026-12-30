@@ -1,3 +1,4 @@
+import { reviewedRequirements } from './reviewed-requirements.ts';
 import type { ApplicantProfile } from './applicant-profile.ts';
 import { matchingResearchInterests } from './research-interest-match.ts';
 
@@ -281,10 +282,11 @@ function finding(outcome: AssessmentOutcome, reason: string, evidence?: Official
   return { outcome, reasons: [reason], evidence: evidence ? [evidence] : [] };
 }
 
-function combine(parts: AssessmentFinding[]): AssessmentFinding {
-  const outcome: AssessmentOutcome = parts.some((part) => part.outcome === 'ineligible')
-    ? 'ineligible'
-    : parts.every((part) => part.outcome === 'eligible') ? 'eligible' : 'unclear';
+function combine(parts: AssessmentFinding[], alternatives = false): AssessmentFinding {
+  const decisive = alternatives ? 'eligible' : 'ineligible';
+  const opposite = alternatives ? 'ineligible' : 'eligible';
+  const outcome = parts.some(part => part.outcome === decisive) ? decisive
+    : parts.length && parts.every(part => part.outcome === opposite) ? opposite : 'unclear';
   return {
     outcome,
     reasons: parts.flatMap((part) => part.reasons),
@@ -300,7 +302,11 @@ export function assessProgram(input: {
 }): ProgramAssessment {
   const assessedAt = new Date(input.assessedAt ?? new Date().toISOString());
   if (Number.isNaN(assessedAt.getTime())) throw new Error('assessedAt must be a valid date');
-  const { program, profile } = input;
+  const { profile } = input;
+  const program = { ...input.program };
+  const rules = evidenceIsUsable(program.sourceEvidence, assessedAt) ? reviewedRequirements(program) : {};
+  if (!program.admissions && rules.admissions) program.admissions = rules.admissions;
+  if (!program.tuition && rules.tuition) program.tuition = rules.tuition;
   const degree = profile.applicant.degree;
 
   const admissionParts: AssessmentFinding[] = [];
@@ -313,7 +319,7 @@ export function assessProgram(input: {
       const minimum = normalizeClassification(requirements.minimumClassification);
       const matches = applicantClass.key === minimum.key ||
         (minimum.rank !== undefined && applicantClass.rank !== undefined && applicantClass.rank >= minimum.rank);
-      const classOutcome: AssessmentOutcome = !degree.classification.trim() || (!matches && minimum.rank === undefined && applicantClass.rank === undefined)
+      const classOutcome: AssessmentOutcome = !degree.classification.trim() || (!matches && (minimum.rank === undefined || applicantClass.rank === undefined))
         ? 'unclear' : matches ? 'eligible' : 'ineligible';
       admissionParts.push(finding(classOutcome,
         classOutcome === 'unclear' ? !degree.classification.trim() ? 'Applicant degree classification is not provided.' : 'Classification labels are not comparable without an explicit equivalence.'
@@ -321,11 +327,11 @@ export function assessProgram(input: {
     }
     if (requirements.minimumGpa) {
       const minimum = requirements.minimumGpa;
-      const hasGpa = degree.gpa !== null && degree.gpaScale !== null;
+      const hasGpa = degree.gpa !== null && degree.gpaScale !== null && degree.gpa >= 0 && degree.gpa <= degree.gpaScale;
       const sameScale = hasGpa && degree.gpaScale === minimum.scale;
-      const validMinimum = Number.isFinite(minimum.value) && minimum.value >= 0 && Number.isFinite(minimum.scale) && minimum.scale > 0;
+      const validMinimum = Number.isFinite(minimum.value) && minimum.value >= 0 && Number.isFinite(minimum.scale) && minimum.scale > 0 && minimum.value <= minimum.scale;
       admissionParts.push(finding(!validMinimum || !hasGpa || !sameScale ? 'unclear' : degree.gpa! >= minimum.value ? 'eligible' : 'ineligible',
-        !validMinimum ? 'The recorded GPA threshold or scale is invalid.' : !hasGpa ? 'Applicant GPA or grading scale is not provided.' : !sameScale ? 'Applicant and program GPA scales differ; no conversion was inferred.' : degree.gpa! >= minimum.value ? 'Applicant GPA meets the documented minimum on the same scale.' : 'Applicant GPA is below the documented minimum on the same scale.', requirements.evidence));
+        !validMinimum ? 'The recorded GPA threshold or scale is invalid.' : !hasGpa ? 'Applicant GPA or grading scale is not provided or is invalid.' : !sameScale ? 'Applicant and program GPA scales differ; no conversion was inferred.' : degree.gpa! >= minimum.value ? 'Applicant GPA meets the documented minimum on the same scale.' : 'Applicant GPA is below the documented minimum on the same scale.', requirements.evidence));
     }
     if (admissionParts.length === 0) admissionParts.push(finding('unclear', 'Official admissions source was checked, but no supported classification or GPA rule was recorded.', requirements.evidence));
   }
@@ -338,11 +344,11 @@ export function assessProgram(input: {
     const applicant = profile.applicant.englishEvidence;
     const applicantScore = /^\s*\d+(?:\.\d+)?\s*$/.test(applicant.score) ? Number(applicant.score) : undefined;
     const accepted = program.english.acceptedTests.find((item) => item.name.toLowerCase() === applicant.testName.trim().toLowerCase());
-    english = finding(applicant.testStatus.toLowerCase() !== 'complete' || !accepted || !Number.isFinite(accepted.minimumScore) || accepted.minimumScore < 0 || applicantScore === undefined
+    english = finding(applicant.testStatus.toLowerCase() !== 'complete' || !accepted || !Number.isFinite(accepted.minimumScore) || accepted.minimumScore < 0 || (applicantScore === undefined || !Number.isFinite(applicantScore))
       ? 'unclear' : applicantScore >= accepted.minimumScore ? 'eligible' : 'ineligible',
     applicant.testStatus.toLowerCase() !== 'complete' ? 'Applicant English-test result is not recorded as complete.'
       : !accepted ? 'The applicant test is not listed as an accepted test, or its name differs.'
-        : applicantScore === undefined ? 'Applicant English score is not a plain numeric value that can be compared safely.'
+        : (applicantScore === undefined || !Number.isFinite(applicantScore)) ? 'Applicant English score is not a plain numeric value that can be compared safely.'
           : applicantScore >= accepted.minimumScore ? 'Applicant score meets the documented minimum.' : 'Applicant score is below the documented minimum.', englishEvidence);
   }
 
@@ -357,7 +363,7 @@ export function assessProgram(input: {
       ? combine(matchingFunding.map((route) => finding(route.applicantEligibility ?? 'unclear',
         route.applicantEligibility === 'eligible' ? `Documented funding route matches preference and recorded criteria: ${route.name}.`
           : route.applicantEligibility === 'ineligible' ? `Documented funding route matches preference, but recorded criteria are not met: ${route.name}.`
-            : `Documented funding route matches preference, but applicant eligibility is unresolved: ${route.name}.`, route.evidence)))
+            : `Documented funding route matches preference, but applicant eligibility is unresolved: ${route.name}.`, route.evidence)), true)
       : { ...finding('ineligible', 'No documented funding route matches the applicant funding preferences.'), evidence: availableFunding.map((route) => route.evidence) };
 
   const tuition = !program.tuition || !evidenceIsUsable(program.tuition.evidence, assessedAt) ||
@@ -365,12 +371,18 @@ export function assessProgram(input: {
     ? finding('unclear', 'A dated official tuition amount and currency are not available.')
     : profile.applicant.target.maxAnnualTuition === null || !profile.applicant.target.tuitionCurrency.trim()
       ? finding('unclear', 'Tuition is documented, but the applicant annual budget or currency is not configured.', program.tuition.evidence)
-      : !/annual|year/i.test(program.tuition.period)
+      : !/^(?:annual(?:ly)?|yearly|(?:(?:per|each) )?(?:academic )?year)$/i.test(program.tuition.period.trim())
         ? finding('unclear', 'Tuition period is not annual, so it cannot be compared with the annual budget.', program.tuition.evidence)
         : program.tuition.currency.trim().toUpperCase() !== profile.applicant.target.tuitionCurrency.trim().toUpperCase()
           ? finding('unclear', 'Program and applicant budget currencies differ; no exchange-rate conversion was inferred.', program.tuition.evidence)
           : finding(program.tuition.amount <= profile.applicant.target.maxAnnualTuition ? 'eligible' : 'ineligible',
             program.tuition.amount <= profile.applicant.target.maxAnnualTuition ? 'Documented annual tuition is within the configured applicant budget.' : 'Documented annual tuition exceeds the configured applicant budget.', program.tuition.evidence);
+
+  if (tuition.outcome !== 'unclear' && program.tuition && profile.applicant.target.maxAnnualTuition !== null) {
+    const currency = program.tuition.currency.trim().toUpperCase();
+    const budget = profile.applicant.target.maxAnnualTuition;
+    tuition.reasons.push(`Annual tuition ${currency} ${program.tuition.amount.toLocaleString('en')}. Your limit is ${currency} ${budget.toLocaleString('en')} before funding.`);
+  }
 
   const applicantIntake = profile.applicant.target.intake.trim();
   const programYear = /\b20\d{2}\b/.exec(program.intake)?.[0];
@@ -397,4 +409,36 @@ export function assessProgram(input: {
   const overall: AssessmentOutcome = findings.some((item) => item.outcome === 'ineligible')
     ? 'ineligible' : findings.every((item) => item.outcome === 'eligible') ? 'eligible' : 'unclear';
   return { programId: program.id, assessedAt: assessedAt.toISOString(), admissions: findings[0]!, english, tuition, funding, intake, deadline, overall };
+}
+
+// Free-text nationalities can be demonyms or multiple countries. Only compare recognized country names.
+const countryNames = new Set<string>();
+const names = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' });
+for (const first of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+  for (const last of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+    const name = names.of(first + last);
+    if (name && first + last !== 'ZZ') countryNames.add(name.toLowerCase());
+  }
+}
+
+export function scholarshipChecks(program: ProgramRecord, profile: ApplicantProfile, now = new Date()) {
+  if ((program.type ?? program.kind) !== 'scholarship' || program.reviewStatus !== 'approved' ||
+      !evidenceIsUsable(program.sourceEvidence, now)) return null;
+  const rules = reviewedRequirements(program);
+  const assessment = assessProgram({ program, profile, assessedAt: now.toISOString() });
+  function compare(rule: typeof rules.residence, value: string | undefined) {
+    if (!rule) return finding('unclear', 'No single supported country requirement was found.');
+    const actual = value?.trim().toLowerCase();
+    const required = rule.country.toLowerCase();
+    if (!actual || !countryNames.has(actual) || !countryNames.has(required)) {
+      return finding('unclear', 'Check the country name in your profile and the award terms.', rule.evidence);
+    }
+    return finding(actual === required ? 'eligible' : 'ineligible',
+      actual === required ? 'Your saved country matches this condition.' : 'Your saved country differs from this condition.', rule.evidence);
+  }
+  return {
+    Citizenship: compare(rules.citizenship, profile.applicant.nationality),
+    Residence: compare(rules.residence, profile.applicant.academicBackground?.residenceCountry),
+    Grades: assessment.admissions, English: assessment.english, Deadline: assessment.deadline,
+  };
 }
