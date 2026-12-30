@@ -1,3 +1,4 @@
+import { canRefresh } from '../domain/evidence-freshness.ts';
 import { extractGuidance } from '../domain/application-guidance.ts';
 import { recordNotice, type SearchNotice } from '../domain/search-notices.ts';
 import { DEFAULT_DISCOVERY_SCHEDULE, MAX_DAILY_SEARCHES, searchesUsedOnDay, type DiscoveryRun, type DiscoverySchedule } from './automatic-discovery.ts';
@@ -30,6 +31,9 @@ export interface OpportunityDiscoveryRepositories {
     finish(run: OpportunityDiscoveryRun): Promise<boolean>;
   };
   opportunities: {
+    list?(): Promise<ProgramRecord[]>;
+    reserveRecheck?(previous: ProgramRecord, now: Date): Promise<boolean>;
+    refreshEvidence?(previous: ProgramRecord, fresh: ProgramRecord): Promise<'source_changed' | 'source_refreshed' | 'recheck_failed'>;
     saveDiscovered(program: ProgramRecord): Promise<{ id: string; duplicate: boolean; reason?: 'source' | 'identity' }>;
   };
 }
@@ -202,6 +206,28 @@ export async function runOpportunityDiscovery(input: OpportunityDiscoveryInput):
   }
 }
 
+async function recheckOldest(input: OpportunityDiscoveryInput, run: OpportunityDiscoveryRun, now: Date) {
+  const repository = input.repositories.opportunities;
+  if (!repository.list || !repository.refreshEvidence) return;
+  const candidates = (await repository.list()).filter(item => run.countries.includes(item.country) && canRefresh(item, now))
+    .sort((a, b) => Date.parse(a.sourceEvidence!.checkedAt) - Date.parse(b.sourceEvidence!.checkedAt));
+  for (const item of candidates) {
+    const url = item.sourceEvidence!.sourceUrl;
+    const definition = officialOpportunitySources(item.country).find(d =>
+      opportunityTypeForSource(d.source) === item.type && exactHost(url, d.hosts));
+    if (!definition || !isSafeOpenWebUrl(url) || new URL(url).port) continue;
+    if (repository.reserveRecheck && !await repository.reserveRecheck(item, now)) continue;
+    const fetched = await (input.fetchPage ?? ((target, hosts) => fetchOfficialPage(target, hosts, fetch, () => { throw new Error('Source moved'); }, true)))(url, [...definition.hosts]);
+    run.counts.pagesFetched++;
+    if (fetched.url !== url) return 'recheck_failed';
+    const html = openWebEvidenceHtml(fetched.html);
+    const fresh = createRecord({ html, sourceUrl: url, source: definition.source, country: item.country,
+      organization: definition.organization, fields: input.profile!.applicant.target.fields, checkedAt: now.toISOString() });
+    if (!fresh || !countryIsOnOfficialPage(fresh.sourceEvidence!.excerpt, item.country)) return 'recheck_failed';
+    return repository.refreshEvidence(item, fresh);
+  }
+}
+
 async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<OpportunityDiscoveryRun> {
   const now = input.now ?? (() => new Date());
   const id = `opportunity_${createHash('sha256').update(input.requestId).digest('hex').slice(0, 36)}`;
@@ -264,6 +290,14 @@ async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<Op
             }
             source.counts.searches = 1;
             run.counts.searches += 1;
+            if (input.web && run.counts.searches === 1) {
+              await persistCounts();
+              const result = await recheckOldest(input, run, now()).catch(() => 'recheck_failed' as const);
+              if (result) {
+                pageBudget--;
+                reasonOnce(run.stopReasons, result);
+              }
+            }
             const searchOptions = {
               onNotice: (code: SearchNotice) => recordNotice(run, code),
               count: OPPORTUNITY_DISCOVERY_LIMITS.resultsPerSearch,

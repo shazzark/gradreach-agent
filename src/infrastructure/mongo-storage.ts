@@ -1,3 +1,5 @@
+import { manualSearchLeaseMs } from '../domain/live-run.ts';
+import { canRefresh } from '../domain/evidence-freshness.ts';
 import { MongoClient } from 'mongodb';
 import { createHash } from 'node:crypto';
 import { workspaceCollection, createWorkspaceIndexes, type RepositoryCollection as Collection } from './workspace-collection.ts';
@@ -164,7 +166,7 @@ export class AutomaticDiscoveryScheduleRepository {
     }
     const result = await this.collection.updateOne(
       { _id: 'automatic-discovery', $or: [{ manualSearch: { $exists: false } }, { 'manualSearch.expiresAt': { $lt: new Date() } }] },
-      { $set: { manualSearch: { token, expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000) } } },
+      { $set: { manualSearch: { token, expiresAt: new Date(Date.now() + manualSearchLeaseMs) } } },
     );
     return result.modifiedCount === 1;
   }
@@ -658,6 +660,39 @@ export class OpportunityRepository {
       if (concurrentDuplicate) return { ...concurrentDuplicate, duplicate: true };
       throw error;
     }
+  }
+
+  async reserveRecheck(previous: ProgramRecord, now: Date): Promise<boolean> {
+    // A broken URL should not consume the next run's slot ahead of other pages.
+    const result = await this.collection.updateOne({
+      _id: previous.id, opportunity: previous,
+      $or: [{ nextRecheckAt: { $exists: false } }, { nextRecheckAt: { $lte: now } }],
+    }, { $set: { nextRecheckAt: new Date(now.getTime() + 86_400_000) } });
+    return result.modifiedCount === 1;
+  }
+
+  async refreshEvidence(previous: ProgramRecord, fresh: ProgramRecord): Promise<'source_changed' | 'source_refreshed' | 'recheck_failed'> {
+    const source = fresh.sourceEvidence;
+    if (!source || source.uncertainty || !canRefresh(previous, new Date(source.checkedAt)) ||
+        previous.id !== fresh.id || previous.sourceEvidence?.sourceUrl !== source.sourceUrl ||
+        previous.type !== fresh.type || previous.country !== fresh.country) return 'recheck_failed';
+    const unchanged = previous.sourceEvidence.excerpt === source.excerpt && previous.name === fresh.name &&
+      previous.institution === fresh.institution;
+    const next = structuredClone(unchanged ? previous : fresh);
+    if (unchanged) {
+      next.lastCheckedAt = source.checkedAt;
+      next.sourceEvidence!.checkedAt = source.checkedAt;
+      for (const detail of [next.deadline, next.applicationInstructions, next.fundingDetails, next.eligibility, next.compensation]) {
+        if (detail) detail.evidence.checkedAt = source.checkedAt;
+      }
+    } else {
+      next.reviewStatus = 'pending';
+      next.eligibilityStatus = 'unclear';
+      delete next.reviewedAt;
+    }
+    const result = await this.collection.replaceOne({ _id: previous.id, opportunity: previous }, opportunityDocument(next));
+    if (!result.modifiedCount) return 'recheck_failed';
+    return unchanged ? 'source_refreshed' : 'source_changed';
   }
 
   async saveDiscovered(opportunity: ProgramRecord): Promise<{ id: string; duplicate: boolean; reason?: 'source' | 'identity' }> {

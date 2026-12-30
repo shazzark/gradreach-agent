@@ -3,13 +3,17 @@ import type { OpportunityDiscoveryRun } from '../domain/opportunity-discovery.ts
 
 /** Use only account-scoped persisted outcomes. Never interpolate provider responses. */
 export function opportunityRunSummary(run: OpportunityDiscoveryRun): string {
-  return [outcome(run), searchGuidance(run)].filter(Boolean).join(' ');
+  const refresh = run.stopReasons.includes('source_changed') ? 'A saved page changed. Review it again.'
+    : run.stopReasons.includes('source_refreshed') ? 'A saved source was rechecked.'
+    : run.stopReasons.includes('recheck_failed') ? 'A saved page could not be rechecked. Its previous evidence remains dated.' : '';
+  return [outcome(run), refresh, searchGuidance(run)].filter(Boolean).join(' ');
 }
 
 function outcome(run: OpportunityDiscoveryRun): string {
   const { counts, state, stopReasons } = run;
   if (state === 'running') return 'Search in progress. Refresh to check again.';
   const saved = counts.saved ? ` Saved for review: ${counts.saved}.` : '';
+  if (stopReasons.includes('worker_interrupted')) return 'Search interrupted. Saved results were kept. Start a new search to try again.' + saved;
   if (stopReasons.includes('budget_exhausted')) {
     return 'The daily search budget is used up. Try again on the next discovery day.' + saved;
   }

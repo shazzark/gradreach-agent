@@ -1,17 +1,19 @@
 import { createHash } from 'node:crypto';
 import type { Db } from 'mongodb';
-import type { LiveRun } from '../domain/live-run.ts';
+import { manualSearchLeaseMs, type LiveRun } from '../domain/live-run.ts';
 import { workspaceCollection } from './workspace-collection.ts';
 
 interface SnapshotDocument {
   _id: string;
   run: {
     system?: string;
+    trigger?: string;
     state: LiveRun['state'];
     progressStage?: string;
     counts?: { searches?: number; results?: number; saved?: number };
   };
   liveReadAt?: Date;
+  updatedAt?: Date;
 }
 
 const stages = ['starting', 'searching', 'fetching_pages', 'saving_candidates', 'persisting_checks'];
@@ -21,6 +23,7 @@ const visible = {
   'run.state': { $in: ['running', ...terminal] },
 };
 const projection = {
+  updatedAt: 1, 'run.trigger': 1,
   'run.system': 1, 'run.state': 1, 'run.progressStage': 1, liveReadAt: 1,
   'run.counts.searches': 1, 'run.counts.results': 1, 'run.counts.saved': 1,
 };
@@ -61,6 +64,19 @@ async function visibleDocuments(db: Db, userId: string): Promise<SnapshotDocumen
   const runs = workspaceCollection<SnapshotDocument>(db, 'discovery_job_runs', userId);
   const active = await runs.find({ ...visible, 'run.state': 'running' }, { projection })
     .sort({ updatedAt: -1, _id: -1 }).limit(20).toArray();
+  // Match the manual discovery lease. Compare the last write atomically so a
+  // heartbeat or completion racing this snapshot wins. Never replay paid work.
+  const now = new Date();
+  for (const item of active) {
+    if (item.run.trigger !== 'manual' || !(item.updatedAt instanceof Date) || now.getTime() - item.updatedAt.getTime() < manualSearchLeaseMs) continue;
+    if (item.run.system !== undefined && item.run.system !== 'opportunity') continue;
+    const opportunity = item.run.system === 'opportunity';
+    await runs.updateOne({ _id: item._id, updatedAt: item.updatedAt, 'run.state': 'running' }, {
+      $set: { 'run.state': 'failed', 'run.completedAt': now.toISOString(), updatedAt: now,
+        ...(opportunity ? {} : { 'run.failureCode': 'worker_interrupted' }) },
+      ...(opportunity ? { $addToSet: { 'run.stopReasons': 'worker_interrupted' } } : {}),
+    });
+  }
   // Read recent records last so a concurrent completion wins over the active copy.
   const latest = await recent(db, userId);
   const keys = new Set(latest.map(item => item._id));

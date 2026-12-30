@@ -1,6 +1,6 @@
+import { needsRecheck } from '../../../src/domain/evidence-freshness.ts';
 import { applicationGuidance } from '../../../src/web/application-guidance.ts';
 import { ApplicationSteps } from '../../../src/web/application-steps.tsx';
-import { searchGuidance } from '../../../src/domain/search-notices.ts';
 import { OpportunitySearchButton } from '../../../src/web/live-updates.tsx';
 import { searchConfigured } from '../../../src/infrastructure/search-provider.ts';
 import { opportunityElapsed, opportunityRunSummary } from '../../../src/web/opportunity-run-summary.ts';
@@ -30,7 +30,8 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
   const providerReady = searchConfigured();
   const linkedMscPages = linkedMscProgramEvidence(candidates);
   // Saved assessments are historical. Current eligibility depends on the latest profile and time.
-  const latest = new Map(programs.filter(program => program.reviewStatus === 'approved' &&
+  const now = new Date();
+  const latest = new Map(programs.filter(program => !needsRecheck(program, now) && program.reviewStatus === 'approved' &&
     (program.type ?? program.kind ?? 'msc_program') === 'msc_program')
     .map(program => [program.id, assessProgram({ program, profile })]));
   const countries = [...new Set(programs.map((program) => program.country).filter(Boolean))].sort();
@@ -77,7 +78,7 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
 
     <details className={ui.section} open={query.state === 'discovered'}>
       <summary className={ui.sectionTitle + ' cursor-pointer'}>Opportunity discovery history ({opportunityRuns.length})</summary>
-      {opportunityRuns.length ? <div className={ui.list}>{opportunityRuns.map((run) => <article className={ui.panel} key={run.id}><div className={ui.cardTopline}><div><p className={ui.eyebrow}>{run.countries.join(', ') || 'No countries selected'}</p><p className="mb-0 mt-1 text-xs text-muted">{run.startedAt}{run.completedAt ? ` · finished ${run.completedAt}` : ''}{opportunityElapsed(run)}</p></div><span className={ui.status}>{run.state}</span></div>{searchGuidance(run) && <p className={ui.warning}>{searchGuidance(run)}</p>}<p className="mt-3 text-sm text-muted">{run.counts.searches} searches · {run.counts.results} results · {run.counts.pagesFetched} pages fetched · {run.counts.interestMatches} interest matches · {run.counts.saved} saved · {run.counts.duplicates} duplicates · {run.counts.rejected} rejected · {run.counts.failures} failures</p><ul className="m-0 list-none space-y-1 p-0 text-xs text-muted">{run.sources.map((source) => <li key={`${source.country}-${source.source}-${source.hosts.join(',')}`}>{source.country} · {source.source} · {source.hosts.join(', ') || 'Gemini web search'} · {source.counts.saved} saved, {source.counts.duplicates} duplicates{source.stopReasons.length ? ` · ${source.stopReasons.join(', ')}` : ''}</li>)}</ul></article>)}</div> : <p className={ui.panel}>No searches yet. Start one above to review the results here.</p>}
+      {opportunityRuns.length ? <div className={ui.list}>{opportunityRuns.map((run) => <article className={ui.panel} key={run.id}><div className={ui.cardTopline}><div><p className={ui.eyebrow}>{run.countries.join(', ') || 'No countries selected'}</p><p className="mb-0 mt-1 text-xs text-muted">{run.startedAt}{run.completedAt ? ` · finished ${run.completedAt}` : ''}{opportunityElapsed(run)}</p></div><span className={ui.status}>{run.state}</span></div><p className="mt-2 text-sm">{opportunityRunSummary(run)}</p><p className="mt-3 text-sm text-muted">{run.counts.searches} searches · {run.counts.results} results · {run.counts.pagesFetched} pages fetched · {run.counts.interestMatches} interest matches · {run.counts.saved} saved · {run.counts.duplicates} duplicates · {run.counts.rejected} rejected · {run.counts.failures} failures</p><ul className="m-0 list-none space-y-1 p-0 text-xs text-muted">{run.sources.map((source) => <li key={`${source.country}-${source.source}-${source.hosts.join(',')}`}>{source.country} · {source.source} · {source.hosts.join(', ') || 'Gemini web search'} · {source.counts.saved} saved, {source.counts.duplicates} duplicates{source.stopReasons.length ? ` · ${source.stopReasons.join(', ')}` : ''}</li>)}</ul></article>)}</div> : <p className={ui.panel}>No searches yet. Start one above to review the results here.</p>}
     </details>
 
     <section className={`${ui.panel} ${ui.section}`}>
@@ -101,12 +102,14 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
       {visiblePrograms.length ? <div className={ui.list}>{visiblePrograms.map((program) => {
         const type = program.type ?? 'msc_program';
         const result = program.reviewStatus === 'approved' ? latest.get(program.id) : undefined;
-        const award = scholarshipChecks(program, profile);
+        const stale = needsRecheck(program, now);
+        const award = !stale && scholarshipChecks(program, profile, now);
         const fit = assessOpportunityFit(program, profile);
         return <article id={'program-' + program.id} className={`${ui.panel} min-w-0 scroll-mt-36`} key={program.id}>
           <div className={ui.cardTopline}><div className="min-w-0"><p className={ui.eyebrow}>{program.institution}</p><h3 className="mb-0 mt-1 break-words font-display text-lg font-bold">{program.name}</h3></div><span className={ui.status}>{program.reviewStatus ?? 'pending review'}</span></div>
           <p className="mb-0 mt-3 break-words text-sm text-muted">{program.country} <span aria-hidden="true">·</span> Intake {program.intake}</p>
           <p className="mb-0 mt-2 text-xs font-semibold uppercase tracking-wide text-muted">{type.replaceAll('_', ' ')} · {program.field || 'Field unknown'} · {program.degree || 'Degree not stated'}</p>
+          {stale && <p className={ui.warning}>Recheck this source before relying on its requirements. Comparisons are paused until the evidence is current.</p>}
           {program.sourceEvidence ? <p className="mt-2 text-xs text-muted">Source checked {program.lastCheckedAt?.slice(0, 10) ?? program.sourceEvidence.checkedAt.slice(0, 10)} · <a className="break-all font-semibold text-green underline" href={safeOfficialSourceUrl(program.sourceEvidence.sourceUrl) ?? undefined} target="_blank" rel="noopener noreferrer">open source</a></p> : <p className="mt-2 text-xs text-muted">A primary official source has not been recorded.</p>}
           {program.sourceEvidence && <details><summary className="cursor-pointer text-sm font-semibold">Review source excerpt</summary><p className="break-words text-sm">{program.sourceEvidence.excerpt}</p></details>}
           {!program.sourceEvidence?.uncertainty && <ApplicationSteps {...applicationGuidance(program)}/>}
