@@ -1,6 +1,6 @@
 # GradReach after PR #23
 
-The baseline is main at `6071182`. This is a proposal for review. Phases 13–17 have not shipped. Earlier milestones in the [implementation plan](implementation-plan.md) describe several versions of the product. A working adapter or passing fixture does not prove a live provider works.
+The baseline is main at `6071182`. Phase 13 is in progress. Phases 14–17 are planned. Earlier milestones in the [implementation plan](implementation-plan.md) describe several versions of the product. A working adapter or passing fixture does not prove a live provider works.
 
 ## Where we stand
 
@@ -21,6 +21,8 @@ The baseline is main at `6071182`. This is a proposal for review. Phases 13–17
 PRs #17–23 also added mail diagnostics, verification and recovery improvements, the applicant journey, error pages, compiled startup and public indexing. See the [gap audit](spec-gap-audit.md) and [Fly checks](deployment-fly.md). Confirm the deployed version separately.
 
 ## Phase 13 · Establish a reliable search baseline
+
+See the [Phase 13 fixture report and live checklist](phase-13-search-reliability.md).
 
 Use synthetic accounts and fixture providers first. Trace a professor run and a program/funding run from profile preferences through source checks, review, saving, reload and checklist updates. Record counts, rejection reasons, elapsed time and duplicate handling. Verify one explicitly authorized live search per workflow only with provider access and available budget. Brave has separate quotas and billing from Gemini.
 
@@ -48,6 +50,8 @@ Begin with one question on an official program page, “What documents do I need
 **Pass when** fixtures cover source conflicts, injected instructions, missing facts and quota failures. Require zero unsupported accepted claims in the evaluation set and report both correct answers and abstentions. No model can approve, send or bypass unverified-host restrictions.
 
 ## Phase 16 · Source-backed assistant
+
+Support two entry points. Applicants can ask questions directly or opt into a background research agent that checks saved goals within the existing search budget. Both must cite sources and route recommendations to the applicant. Neither can approve outreach, send messages or submit applications.
 
 Retrieve only relevant dated evidence authorized for the current account. Start with existing MongoDB search and add vector retrieval only if measured recall requires it. Explain match reasons locally using the applicant profile and validated evidence. Display links, dates and unknowns. Recheck deadlines before use.
 

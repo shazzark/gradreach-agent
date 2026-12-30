@@ -4,7 +4,7 @@
 
 ## Account-based transition in progress
 
-[Phases 13–17](realtime-and-ai-roadmap.md) reconcile the historical milestones with the account-based product and propose live updates and a free-tier Gemini evaluation.
+[Phases 13–17](realtime-and-ai-roadmap.md) reconcile the historical milestones with the account-based product and plan live updates and a free-tier Gemini evaluation.
 
 The repository is moving to accounts with email verification, password recovery, Auth.js encrypted sessions, and MongoDB workspace records scoped to a user ID. The current development code checks the session token version against the account record so logout and password reset can revoke sessions. Login attempts, email codes, and audit events are stored in MongoDB. Configuration includes `AUTH_SECRET`, `AUTH_URL`, `AUTH_TRUST_HOST`, optional trusted-proxy handling with `AUTH_TRUST_PROXY`, and the Resend mail settings `RESEND_API_KEY` and `AUTH_MAIL_FROM`.
 

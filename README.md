@@ -4,7 +4,8 @@ GradReach helps applicants research MSc opportunities, professors, and funding u
 
 ## Current development state
 
-See the [current phase inventory and proposed Socket.IO and Gemini roadmap](docs/realtime-and-ai-roadmap.md) before starting new work.
+See the [current phase inventory and Socket.IO and Gemini roadmap](docs/realtime-and-ai-roadmap.md) before starting new work.
+Phase 13 starts with the [search reliability checks and results](docs/phase-13-search-reliability.md).
 
 The application is being converted from a single-owner prototype to an account-based service. The current code provides registration, email verification, password login and recovery, revocable sessions, and separate MongoDB workspace records for each account. The public site uses standard Next.js startup and the confirmed-professor page reads MongoDB records.
 
