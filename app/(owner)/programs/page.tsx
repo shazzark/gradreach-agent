@@ -1,3 +1,5 @@
+import { applicationGuidance } from '../../../src/web/application-guidance.ts';
+import { ApplicationSteps } from '../../../src/web/application-steps.tsx';
 import { searchGuidance } from '../../../src/domain/search-notices.ts';
 import { OpportunitySearchButton } from '../../../src/web/live-updates.tsx';
 import { searchConfigured } from '../../../src/infrastructure/search-provider.ts';
@@ -105,11 +107,7 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
           <p className="mb-0 mt-2 text-xs font-semibold uppercase tracking-wide text-muted">{type.replaceAll('_', ' ')} · {program.field || 'Field unknown'} · {program.degree || 'Degree not stated'}</p>
           {program.sourceEvidence ? <p className="mt-2 text-xs text-muted">Source checked {program.lastCheckedAt?.slice(0, 10) ?? program.sourceEvidence.checkedAt.slice(0, 10)} · <a className="break-all font-semibold text-green underline" href={safeOfficialSourceUrl(program.sourceEvidence.sourceUrl) ?? undefined} target="_blank" rel="noopener noreferrer">open source</a></p> : <p className="mt-2 text-xs text-muted">A primary official source has not been recorded.</p>}
           {program.sourceEvidence && <details><summary className="cursor-pointer text-sm font-semibold">Review source excerpt</summary><p className="break-words text-sm">{program.sourceEvidence.excerpt}</p></details>}
-          {program.applicationInstructions ? <section className="mt-3 rounded-xl bg-paper p-3 text-sm">
-            <strong>How to apply · {program.applicationInstructions.evidence.verification === 'reviewed' ? 'Reviewed source' : 'Check before using'}</strong>
-            <p className="break-words">{program.applicationInstructions.summary}</p>
-            <a className="text-green underline" href={safeOfficialSourceUrl(program.applicationInstructions.evidence.sourceUrl)} target="_blank" rel="noopener noreferrer">Source checked {program.applicationInstructions.evidence.checkedAt.slice(0, 10)}</a>
-          </section> : <p className="text-sm text-muted">Application instructions are unknown. Check the official source.</p>}
+          {!program.sourceEvidence?.uncertainty && <ApplicationSteps {...applicationGuidance(program)}/>}
           {program.reviewStatus !== 'rejected' && <a className="text-sm font-semibold text-green underline" href={`/workspace?match=${encodeURIComponent(program.id)}#match-${encodeURIComponent(program.id)}`}>Save or start checklist</a>}
           {program.eligibility ? <p className="text-sm">Eligibility source says: {program.eligibility.summary} (<a className="text-green underline" href={safeOfficialSourceUrl(program.eligibility.evidence.sourceUrl) ?? undefined}>source</a>)</p> : <p className="text-sm text-muted">Eligibility requirements: unknown.</p>}
           {program.fundingDetails ? <p className="text-sm">Funding: {program.fundingDetails.summary} (<a className="text-green underline" href={safeOfficialSourceUrl(program.fundingDetails.evidence.sourceUrl) ?? undefined}>source</a>)</p> : null}

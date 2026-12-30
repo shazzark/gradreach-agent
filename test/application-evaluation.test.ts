@@ -1,9 +1,10 @@
+import { extractGuidance } from '../src/domain/application-guidance.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { baseline, evaluate, excerpts } from '../src/application/application-evaluation.ts';
+import { baseline, evaluate, excerpts, localGuidance } from '../src/application/application-evaluation.ts';
 import { runPilot } from '../src/infrastructure/application-pilot.ts';
 
 test('baseline rejects conflict, injection and closed applications and preserves source attribution', () => {
@@ -53,4 +54,14 @@ test('pilot compares structured replies and caches by prompt and model', async t
   assert.deepEqual(await runPilot(env, dir, request), { source: 'gemini', scores });
   assert.deepEqual(await runPilot(env, dir, request), { source: 'cache', scores });
   assert.equal(await runPilot({ ...env, LLM_PROVIDER_MODEL: 'gemini-other' }, dir, request), 'daily_limit');
+});
+
+test('local guidance covers the pilot examples and abstains on optional or truncated documents', () => {
+  assert.deepEqual(evaluate(localGuidance()).scores,
+    { correct: 5, missed: 0, unsupported: 0, correctAbstentions: 11, rejected: 0 });
+  for (const text of ['Upload your transcript and', 'Provide a CV if applicable.', 'Attach optional references.',
+    'Upload your CV. Submit your transcript.', 'Upload your CV to https://example.invalid.',
+    'Upload your CV to bogus.example.', 'Attach references. References are not required.']) {
+    assert.equal(extractGuidance(text).documents, '');
+  }
 });

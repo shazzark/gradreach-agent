@@ -1,4 +1,4 @@
-import { sourceFacts } from './opportunity-discovery.ts';
+import { extractGuidance } from '../domain/application-guidance.ts';
 
 const portal = 'Apply online through the graduate portal.';
 const documents = 'Upload your transcript and two references.';
@@ -19,7 +19,17 @@ export const excerpts = examples.map(({ text }) => text);
 const fields = ['route', 'documents'] as const;
 
 export function baseline() {
-  return excerpts.map(text => ({ route: sourceFacts(text).instructions ?? '', documents: '' }));
+  // Frozen PR #28 comparator, independent of subsequent discovery improvements.
+  return excerpts.map(text => {
+    const sentences = text.split(/(?<=[.!?])\s+/);
+    const instructions = sentences.find((sentence) => sentence.length <= 400 &&
+      /\b(?:apply (?:online|via|through|using)|submit (?:your |an |the )?application (?:online|via|through|using|to))\b/i.test(sentence));
+    return { route: instructions ?? '', documents: '' };
+  });
+}
+
+export function localGuidance() {
+  return excerpts.map(extractGuidance);
 }
 
 export function evaluate(output: unknown) {

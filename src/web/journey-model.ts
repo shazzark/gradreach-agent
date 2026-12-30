@@ -1,3 +1,4 @@
+import { applicationGuidance } from './application-guidance.ts';
 import { createEmptyApplicantProfile, isApplicantProfileIncomplete, type ApplicantProfile } from '../domain/applicant-profile.ts';
 import { assessOpportunityFit, type ProgramRecord } from '../domain/program-assessment.ts';
 import { matchingResearchInterests } from '../domain/research-interest-match.ts';
@@ -20,8 +21,6 @@ export function matchItem(program: ProgramRecord, profile: ApplicantProfile) {
   const field = program.field?.trim().toLowerCase();
   const fieldMatch = field && target.fields.some(value => value.toLowerCase().includes(field) || field.includes(value.toLowerCase()));
   const unverified = program.sourceEvidence?.uncertainty?.startsWith('Unverified web source.') ?? false;
-  const instructions = unverified ? undefined : program.applicationInstructions;
-  const applicationSource = safeOfficialSourceUrl(instructions?.evidence.sourceUrl);
   const deadline = program.deadline;
   const deadlineSource = safeOfficialSourceUrl(deadline?.evidence.sourceUrl);
   return {
@@ -33,10 +32,7 @@ export function matchItem(program: ProgramRecord, profile: ApplicantProfile) {
     reviewed: !unverified && deadline?.evidence.verification === 'reviewed' && !deadline.evidence.uncertainty.trim(),
     source: safeOfficialSourceUrl(program.sourceEvidence?.sourceUrl) ?? '',
     deadlineSource: deadlineSource ?? '', interests,
-    instructions: instructions && applicationSource ? {
-      text: instructions.summary, url: applicationSource, checked: instructions.evidence.checkedAt.slice(0, 10),
-      reviewed: instructions.evidence.verification === 'reviewed' && !instructions.evidence.uncertainty.trim(),
-    } : null,
+    ...applicationGuidance(program),
     reason: unverified ? (interests.length ? 'This page mentions ' + interests.join(', ') + '. Eligibility is unverified.' : 'GradReach could not verify this opportunity.')
       : fit.outcome === 'not_a_fit' ? 'Outside your preferred field or countries.'
       : interests.length ? 'The source mentions your interest in ' + interests.join(', ') + '. Check eligibility separately.'

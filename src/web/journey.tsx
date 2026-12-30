@@ -1,5 +1,6 @@
 'use client';
 
+import { ApplicationSteps } from './application-steps.tsx';
 import Link from 'next/link';
 import { useOptimistic, useState, useTransition } from 'react';
 import { updateJourney } from './journey-actions.ts';
@@ -152,11 +153,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
               {source && <a className="font-semibold underline" href={source} rel="noreferrer">Check source</a>}
             </div>}
             <p className="my-4 border-l-2 border-green pl-3 text-sm">{item.rejected ? 'Rejected during review.' : item.reason}</p>
-            {item.instructions && <details className="my-3 text-sm">
-              <summary className="cursor-pointer font-semibold text-green-dark">How to apply</summary>
-              <blockquote className="my-2">{item.instructions.text}</blockquote>
-              <a href={item.instructions.url} className="underline">Check the source</a> · {item.instructions.checked} · {item.instructions.reviewed ? 'Reviewed' : 'Needs review'}
-            </details>}
+            {!item.unverified && <ApplicationSteps instructions={item.instructions} documents={item.documents} quotedRoute={item.quotedRoute}/>}
             {entry?.started && <fieldset disabled={pending || item.rejected} className="grid gap-2 rounded-xl bg-paper p-4 text-sm">
               <legend className="px-1 font-semibold text-green-dark">{entry.done.length === tasks.length ? 'Checklist complete' : entry.done.length + ' of ' + tasks.length + ' steps complete'}</legend>
               <progress className="h-2 w-full accent-green" aria-label="Checklist progress" value={entry.done.length} max={tasks.length}/>

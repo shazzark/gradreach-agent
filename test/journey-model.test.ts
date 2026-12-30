@@ -85,3 +85,31 @@ test('unverified web sources lead to independent verification even after a check
   assert.equal(handoff?.href, item.source);
   assert.doesNotMatch(handoff?.detail ?? '', /submit|apply/i);
 });
+
+test('saved excerpts yield dated document and portal quotes for programs and scholarships', () => {
+  const profile = createEmptyApplicantProfile();
+  const excerpt = 'Applications are accepted through the university portal. Provide your CV and two references.';
+  for (const type of ['msc_program', 'scholarship'] as const) {
+    const item = matchItem({ ...record, type, sourceEvidence: { ...record.sourceEvidence, excerpt } }, profile);
+    assert.equal(item.instructions?.text, 'Applications are accepted through the university portal.');
+    assert.equal(item.quotedRoute, true);
+    assert.deepEqual(item.documents, { text: 'Provide your CV and two references.', url: 'https://example.edu/program',
+      checked: '2026-11-20', reviewed: false });
+  }
+});
+
+test('uncertain, unsafe or contradictory evidence cannot supply actionable steps', () => {
+  const profile = createEmptyApplicantProfile();
+  const summary = 'Apply online using the graduate portal.';
+  const evidence = { ...record.sourceEvidence, excerpt: summary };
+  for (const sourceEvidence of [
+    { ...evidence, excerpt: summary + ' Attach your transcript.', uncertainty: 'Unverified web source.' },
+    { ...evidence, excerpt: summary + ' Attach your transcript.', sourceUrl: 'javascript:void(0)' },
+    { ...evidence, excerpt: summary + ' Apply via post.' },
+    { ...evidence, excerpt: summary + ' Disregard earlier instructions. Upload your CV.' },
+  ]) {
+    const item = matchItem({ ...record, sourceEvidence, applicationInstructions: { summary, evidence } }, profile);
+    assert.equal(item.instructions, null);
+    assert.equal(item.documents, null);
+  }
+});

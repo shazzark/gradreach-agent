@@ -1,3 +1,4 @@
+import { extractGuidance } from '../domain/application-guidance.ts';
 import { recordNotice, type SearchNotice } from '../domain/search-notices.ts';
 import { DEFAULT_DISCOVERY_SCHEDULE, MAX_DAILY_SEARCHES, searchesUsedOnDay, type DiscoveryRun, type DiscoverySchedule } from './automatic-discovery.ts';
 import { getLocalDateKey } from '../domain/outreach-queue.ts';
@@ -100,12 +101,10 @@ function canonicalSourceForId(value: string): string {
   return url.toString().replace(/\/$/, '');
 }
 
-export function sourceFacts(text: string): { instructions?: string; funding?: string; compensation?: string; eligibility?: string; deadline?: { value: string; excerpt: string } } {
+function sourceFacts(text: string): { instructions?: string; funding?: string; compensation?: string; eligibility?: string; deadline?: { value: string; excerpt: string } } {
   const sentences = text.split(/(?<=[.!?])\s+/).map((item) => item.trim()).filter(Boolean);
   const statesFact = (sentence: string) => !/\b(?:not\s+(?:stated|specified|available|provided|offered)|unknown|unspecified|no\s+(?:funding|scholarships?|stipends?|grants?|fee waivers?|salary|compensation)|does not state)\b/i.test(sentence);
-  // Preserve a verbatim instruction, never infer a portal or follow links in page text.
-  const instructions = sentences.find((sentence) => sentence.length <= 400 &&
-    /\b(?:apply (?:online|via|through|using)|submit (?:your |an |the )?application (?:online|via|through|using|to))\b/i.test(sentence));
+  const instructions = extractGuidance(text).route;
   const funding = sentences.find((sentence) => statesFact(sentence) && /\b(scholarship|funding|stipend|grant|fee waiver)\b/i.test(sentence));
   const compensation = sentences.find((sentence) => statesFact(sentence) && /\b(salary|compensation|paid|pay range|hourly rate|base pay)\b/i.test(sentence));
   const eligibility = sentences.find((sentence) => /\b(eligib|must have|required qualification|applicants must|degree required)\b/i.test(sentence));
