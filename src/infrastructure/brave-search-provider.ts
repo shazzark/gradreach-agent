@@ -30,6 +30,10 @@ export function diagnosticResultHostname(value: string): string | null {
 }
 
 export interface SearchOptions {
+  /** A backup request must acquire its own slot before contacting another provider. */
+  reserveFallback?: () => Promise<boolean>;
+  singleAttempt?: boolean;
+  acceptsUrl?: (url: string) => boolean;
   countryCode?: string;
   region?: string;
   targetingMode?: 'api_country' | 'query_and_host';
@@ -143,7 +147,7 @@ export class BraveSearchProvider implements SearchProvider {
     if (appliedCountryCode) url.searchParams.set('country', appliedCountryCode);
     let attempt = 1;
     let response = await this.sendRequest(url, this.apiKey);
-    while (!response.ok && RETRYABLE_BRAVE_STATUS_CODES.has(response.status) && attempt < MAX_BRAVE_ATTEMPTS) {
+    while (!options.singleAttempt && !response.ok && RETRYABLE_BRAVE_STATUS_CODES.has(response.status) && attempt < MAX_BRAVE_ATTEMPTS) {
       try { await response.body?.cancel(); } catch { /* Discard the rejected body before retrying. */ }
       await this.sleepMs(this.retryDelayMs(response, attempt));
       attempt += 1;

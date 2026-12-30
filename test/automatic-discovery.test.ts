@@ -1,3 +1,4 @@
+import { SearchWithBackup } from '../src/infrastructure/search-provider.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseApplicantProfile } from '../src/domain/applicant-profile.ts';
@@ -603,4 +604,23 @@ test('manual search records a matching exact-host professor for review without a
   }, 'Japan');
   assert.deepEqual(results, [url]);
   assert.equal(run.counts.professorsSaved, 1);
+});
+
+test('manual and scheduled searches count each fallback and stop when the daily reservation fails', async () => {
+  for (const manual of [true, false]) {
+    for (const available of [1, 2]) {
+      const { input } = workerFixture(['Japan'], { ...DEFAULT_DISCOVERY_SCHEDULE, enabled: true, paused: false });
+      const calls: string[] = [];
+      let reserved = 0;
+      input.repositories.schedule.reserveSearch = async () => ++reserved <= available;
+      input.provider = new SearchWithBackup({
+        async search() { calls.push('gemini'); return []; },
+      }, {
+        async search() { calls.push('brave'); return []; },
+      });
+      const run = manual ? await runManualDiscovery(input, 'Japan') : await runAutomaticDiscovery(input);
+      assert.deepEqual(calls, ['gemini', 'brave'].slice(0, available));
+      assert.equal(run.counts.searches, available);
+    }
+  }
 });

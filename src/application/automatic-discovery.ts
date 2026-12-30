@@ -342,6 +342,7 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
         oneSearchPerRegion: true,
         oneQueryPerRegion: !options.manual,
         maxSearches: searchBudget,
+        ...(options.manual ? { maxPrimarySearches: mode === 'hybrid' ? 2 : 1 } : {}),
         resultsPerQuery: options.manual ? 3 : DISCOVERY_LIMITS.resultsPerSearch,
         maxPagesPerQuery: 1,
         reserveSearch: async () => input.repositories.schedule.reserveSearch?.(
@@ -513,7 +514,7 @@ export async function runManualDiscovery(input: AutomaticDiscoveryInput, country
   const schedule = await input.repositories.schedule.get() ?? DEFAULT_DISCOVERY_SCHEDULE;
   const usedToday = searchesUsedOnDay(schedule, await input.repositories.runs.list(100), now);
   if (usedToday >= MAX_DAILY_SEARCHES) return { state: 'budget_exhausted' as const, counts: emptyDiscoveryCounts() };
-  const searchBudget = Math.min(input.mode === 'hybrid' ? 2 : 1, MAX_DAILY_SEARCHES - usedToday);
+  const searchBudget = Math.min(DISCOVERY_LIMITS.searchesPerRun, MAX_DAILY_SEARCHES - usedToday);
   const run = await runDiscoveryCountry(input, country, now.toISOString(), now, `manual:${randomUUID()}`, { manual: true, searchBudget, day: localParts(now, schedule.timeZone).date, usedToday });
   return run ?? { state: 'duplicate' as const, counts: emptyDiscoveryCounts() };
 }

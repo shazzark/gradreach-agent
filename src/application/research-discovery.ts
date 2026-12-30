@@ -91,6 +91,7 @@ export interface DiscoveryOptions {
   shouldSaveCandidate?: (candidate: ProfessorCandidate) => boolean;
   /** Stops after this many Brave requests; useful for a single bounded pilot. */
   maxSearches?: number;
+  maxPrimarySearches?: number;
   /** Limits all official-page requests, including directories and linked evidence pages, for one run. */
   maxPageFetchesPerRun?: number;
   /** Maximum number of linked official research pages selected for one individual profile. */
@@ -866,6 +867,7 @@ export async function discoverProfessorCandidates(input: {
   const queryInterests = input.options.oneQueryPerRegion ? [interests.join(' OR ')] : interests;
 
   let searches = 0;
+  let primarySearches = 0;
   let saved = 0;
   let rejected = 0;
   let duplicates = 0;
@@ -924,12 +926,20 @@ export async function discoverProfessorCandidates(input: {
         let moreResultsAvailable = true;
         let pagesFetched = 0;
         while (moreResultsAvailable && pagesFetched < (mode === 'allowlist' ? maxPagesPerQuery : 1)) {
-        if (searches >= maxSearches || (input.options.reserveSearch && !await input.options.reserveSearch())) {
+        if (primarySearches >= (input.options.maxPrimarySearches ?? maxSearches) || searches >= maxSearches || (input.options.reserveSearch && !await input.options.reserveSearch())) {
           input.options.onCoverageStop?.('search_request_budget_exhausted');
           break discovery;
         }
         await input.options.onSearchTargeting?.({ country: region, mode: targetingMode });
+        primarySearches += 1;
         const searchOptions = {
+          acceptsUrl: (url: string) => openWeb || matchingHosts.includes(diagnosticResultHostname(url) ?? ''),
+          reserveFallback: async () => {
+            if (searches >= maxSearches || (input.options.reserveSearch && !await input.options.reserveSearch())) return false;
+            searches += 1;
+            await input.options.onSearchTargeting?.({ country: region, mode: targetingMode });
+            return true;
+          },
           region,
           targetingMode,
           ...(useApiCountry ? { countryCode: configuredCountryCode.toUpperCase() } : {}),

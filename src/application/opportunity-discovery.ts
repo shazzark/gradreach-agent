@@ -247,9 +247,25 @@ async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<Op
             }
             source.counts.searches = 1;
             run.counts.searches += 1;
+            const searchOptions = {
+              count: OPPORTUNITY_DISCOVERY_LIMITS.resultsPerSearch,
+              acceptsUrl: (url: string) => exactHost(url, source.hosts),
+              reserveFallback: async () => {
+                if (!await input.repositories.discoverySchedule.reserveSearch(day, used, MAX_DAILY_SEARCHES)) {
+                  reasonOnce(run.stopReasons, 'budget_exhausted');
+                  reasonOnce(source.stopReasons, 'budget_exhausted');
+                  hadFailure = true;
+                  return false;
+                }
+                source.counts.searches++;
+                run.counts.searches++;
+                await persistCounts();
+                return true;
+              },
+            };
             const page = input.provider.searchPage
-              ? await input.provider.searchPage(query, { count: OPPORTUNITY_DISCOVERY_LIMITS.resultsPerSearch })
-              : { results: await input.provider.search(query, { count: OPPORTUNITY_DISCOVERY_LIMITS.resultsPerSearch }), moreResultsAvailable: false, paginationKnown: false };
+              ? await input.provider.searchPage(query, searchOptions)
+              : { results: await input.provider.search(query, searchOptions), moreResultsAvailable: false, paginationKnown: false };
             source.counts.results = page.results.length;
             run.counts.results += page.results.length;
             if (!page.results.length) reasonOnce(source.stopReasons, 'no_results');
