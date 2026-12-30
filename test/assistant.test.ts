@@ -64,3 +64,8 @@ test('scholarships are separated from MSc programs and full funding is never inf
     assert.deepEqual((await answerQuestion(data, prompt, undefined, now)).answers, []);
   }
 });
+
+test('country-specific requests do not substitute other countries', async () => {
+  assert.equal((await answerQuestion(fixture(), 'Which programs match my GPA in Canada?', undefined, now)).answers.length, 1);
+  assert.equal((await answerQuestion(fixture(), 'Which programs match my GPA in Brazil?', undefined, now)).answers.length, 0);
+});

@@ -183,6 +183,7 @@ function safeFailureReason(error: unknown): OpportunityStopReason {
 
 /** Runs one owner-triggered, bounded sweep. Queries and provider response bodies never enter the run record. */
 interface OpportunityDiscoveryInput {
+  trigger?: 'manual' | 'scheduled';
   web?: boolean;
   country?: string;
   repositories: OpportunityDiscoveryRepositories;
@@ -235,7 +236,7 @@ async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<Op
   const profile = input.profile;
   const countries = input.country ? [input.country] : profile?.applicant.target.countries.slice(0, OPPORTUNITY_DISCOVERY_LIMITS.countriesPerRun) ?? [];
   const run: OpportunityDiscoveryRun = {
-    system: 'opportunity', id, trigger: 'manual', startedAt, countries, state: 'running',
+    system: 'opportunity', id, trigger: input.trigger ?? 'manual', startedAt, countries, state: 'running',
     counts: zeroCounts(), sources: [], stopReasons: [],
   };
   if (!(await input.repositories.opportunityDiscoveryRuns.claim(run))) return run;

@@ -94,6 +94,7 @@ export function AskGradReach() {
         </div>
       </article>)}
       <div className="flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-3 text-sm font-semibold text-green">
+        <a className="underline" href="/discovery?settings=schedule#scheduled-research">Schedule research</a>
         <Link className="underline" href="/programs">Review opportunities</Link>
         <a className="underline" href="#find-online">Go to Gemini web search ↑</a>
       </div>

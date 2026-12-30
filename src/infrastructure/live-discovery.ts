@@ -68,7 +68,7 @@ async function visibleDocuments(db: Db, userId: string): Promise<SnapshotDocumen
   // heartbeat or completion racing this snapshot wins. Never replay paid work.
   const now = new Date();
   for (const item of active) {
-    if (item.run.trigger !== 'manual' || !(item.updatedAt instanceof Date) || now.getTime() - item.updatedAt.getTime() < manualSearchLeaseMs) continue;
+    if ((item.run.trigger !== 'manual' && item.run.system !== 'opportunity') || !(item.updatedAt instanceof Date) || now.getTime() - item.updatedAt.getTime() < manualSearchLeaseMs) continue;
     if (item.run.system !== undefined && item.run.system !== 'opportunity') continue;
     const opportunity = item.run.system === 'opportunity';
     await runs.updateOne({ _id: item._id, updatedAt: item.updatedAt, 'run.state': 'running' }, {

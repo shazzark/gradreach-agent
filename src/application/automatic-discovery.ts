@@ -24,6 +24,7 @@ export type DiscoveryFrequency = 'daily' | 'weekly';
 export { parseDiscoveryMode, type DiscoveryMode } from '../domain/discovery-scheduling.ts';
 
 export interface DiscoverySchedule {
+  researchOpportunities?: boolean;
   mode?: DiscoveryMode;
   enabled: boolean;
   paused: boolean;
@@ -134,6 +135,7 @@ export function discoveryRunFailureLabel(code: string): string {
 
 export function validateDiscoverySchedule(value: DiscoverySchedule, configuredCountries: string[]): DiscoverySchedule {
   if (typeof value.enabled !== 'boolean' || typeof value.paused !== 'boolean') throw new Error('enabled and paused must be booleans');
+  if (value.researchOpportunities !== undefined && typeof value.researchOpportunities !== 'boolean') throw new Error('Invalid opportunity research preference');
   if (value.sweepOnce !== undefined && typeof value.sweepOnce !== 'boolean') throw new Error('sweepOnce must be a boolean');
   if (value.frequency !== 'daily' && value.frequency !== 'weekly') throw new Error('frequency must be daily or weekly');
   if (!Number.isInteger(value.dayOfWeek) || value.dayOfWeek < 0 || value.dayOfWeek > 6) throw new Error('dayOfWeek must be 0 through 6');

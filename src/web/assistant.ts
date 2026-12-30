@@ -100,6 +100,7 @@ function answerFor(program: ProgramRecord, profile: ApplicantProfile, question: 
     }
   }
   if (intent === 'funding' && kind === 'msc_program' && !checks.funding.evidence.length) return;
+  if (intent === 'scholarship' && checks.deadline.outcome === 'unclear') lines.push('Confirm the deadline directly with the provider.');
   if (!citations.length) cite(source);
   return { item, supported, met, passed, answer: { id: program.id, name: program.name, lines, citations } };
 }
@@ -116,9 +117,13 @@ export async function answerQuestion(workspace: Workspace, question: string, pro
   const profile = await workspace.profiles.get('primary');
   if (!profile) return empty('Save your academic profile first so I can compare the requirements.');
   const records = programId === undefined ? await workspace.opportunities.list() : [await workspace.opportunities.get(programId)];
+  // Only narrow by names present in this account. A follow-up always uses the selected record.
   const named = records.filter(record => record && (record.name.length >= 5 && question.toLowerCase().includes(record.name.toLowerCase()) ||
     record.institution.length >= 5 && question.toLowerCase().includes(record.institution.toLowerCase())));
-  const rows = (named.length ? named : records).flatMap(record => {
+  const pool = named.length ? named : records;
+  const location = /\bin ([\p{L} '-]+?)(?:[?.!,]|$)/iu.exec(question)?.[1]?.trim().toLowerCase();
+  const rows = pool.flatMap(record => {
+    if (location && record?.country.toLowerCase() !== location) return [];
     if (!record) return [];
     const result = answerFor(record, profile, question, now);
     return result ? [result] : [];
