@@ -21,7 +21,7 @@ export class GeminiSearchError extends SanitizedIntegrationError {
   }
 }
 
-async function readBoundedBody(response: Response, limit: number): Promise<string> {
+export async function readBoundedBody(response: Response, limit: number): Promise<string> {
   const reader = response.body?.getReader();
   if (!reader) throw new SanitizedIntegrationError('invalid_content');
   const decoder = new TextDecoder();

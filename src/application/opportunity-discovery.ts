@@ -100,7 +100,7 @@ function canonicalSourceForId(value: string): string {
   return url.toString().replace(/\/$/, '');
 }
 
-function sourceFacts(text: string): { instructions?: string; funding?: string; compensation?: string; eligibility?: string; deadline?: { value: string; excerpt: string } } {
+export function sourceFacts(text: string): { instructions?: string; funding?: string; compensation?: string; eligibility?: string; deadline?: { value: string; excerpt: string } } {
   const sentences = text.split(/(?<=[.!?])\s+/).map((item) => item.trim()).filter(Boolean);
   const statesFact = (sentence: string) => !/\b(?:not\s+(?:stated|specified|available|provided|offered)|unknown|unspecified|no\s+(?:funding|scholarships?|stipends?|grants?|fee waivers?|salary|compensation)|does not state)\b/i.test(sentence);
   // Preserve a verbatim instruction, never infer a portal or follow links in page text.

@@ -18,6 +18,7 @@
     "web": "next dev",
     "start": "node dist/interfaces/web-server.js",
     "start:local": "npm run build:server && node dist/interfaces/web-server.js",
+    "eval:applications": "node --experimental-strip-types src/interfaces/evaluate-applications.ts",
     "ops:terminal-app": "npm run build:server && node dist/interfaces/terminal-app.js",
     "ops:db-reset": "npm run build:server && node dist/interfaces/reset-local-data.js",
     "ops:db-indexes": "npm run build:server && node dist/interfaces/create-indexes.js",
