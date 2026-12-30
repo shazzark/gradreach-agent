@@ -29,3 +29,11 @@ Confirmation is an operator assertion. The CLI cannot verify billing. Only synth
 - **15E** Recheck aging evidence and recover interrupted jobs.
 - **16** Build a cited assistant with optional background research.
 - **17** Compare accuracy, scholarship classification, recommendation errors, citation quality, cost and latency on held-out data. Follow the [consent and training decision](realtime-and-ai-roadmap.md#phase-17--decide-whether-to-fine-tune).
+
+## Local application guidance
+
+Open **How to apply** on a match or in Programs. The two views share a source check. The application method and document sentence each show the source link, check date and review status. A missing quote stays unclear. Unverified sources remain for review. A checklist handoff can still link to separately imported application evidence without presenting a summary as a quotation.
+
+New searches use the local method extractor. Both views also read previously stored excerpts without new requests, database migrations or changes to approval. The extractor recognizes a limited set of English phrases and can miss tables, incomplete sentences and multi-step instructions. Always verify the full list on the official site.
+
+Run `npm run eval:applications` to compare the frozen PR #28 baseline with current local guidance. On the eight development examples, the local extractor found 5/5 facts and correctly abstained 11 times with zero unsupported answers. These examples informed the rules. They do not measure general accuracy. Gemini remains a separate optional comparison, with no new production calls.
