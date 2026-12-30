@@ -1,5 +1,6 @@
 'use client';
 
+import { useStopLiveUpdates } from './live-updates.tsx';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -7,6 +8,7 @@ import { signOutAction } from '../../app/actions.ts';
 import { activeGoal, isWorkspaceNavigationActive, workspaceGoals, workspaceNavigation } from './workspace-navigation.ts';
 
 export function WorkspaceNavigation() {
+  const stopUpdates = useStopLiveUpdates();
   const pathname = usePathname();
   const params = useSearchParams();
   const current = activeGoal(pathname, params.get('view'));
@@ -69,7 +71,7 @@ export function WorkspaceNavigation() {
               </Link>;
             })}
           </nav>
-          <form action={signOutAction} className="mt-1 border-t border-line pt-1">
+          <form action={signOutAction} onSubmit={stopUpdates} className="mt-1 border-t border-line pt-1">
             <button type="submit" className="min-h-11 w-full rounded-xl px-3 text-left text-sm font-semibold text-red hover:bg-red-soft">Sign out</button>
           </form>
         </div>
