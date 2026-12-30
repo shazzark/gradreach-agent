@@ -45,3 +45,21 @@ test('anonymous missing pages reach the 404 without exposing protected routes or
   assert.equal((await run(request('/discovery/runs/example'))).status, 307);
   assert.equal((await run(request('/api/unknown'))).status, 401);
 });
+
+test('stale session redirects omit private paths and public recovery routes remain reachable', async t => {
+  const previous = process.env;
+  t.after(() => { process.env = previous; });
+  process.env = { ...previous, AUTH_TRUST_HOST: 'true', AUTH_SECRET: randomBytes(32).toString('hex') };
+  const { proxy } = await import('../proxy.ts');
+  const run = proxy as unknown as (request: NextRequest) => Promise<Response>;
+  const origin = 'https://gradreach.example';
+  const headers = { host: 'gradreach.example' };
+  const expired = await run(new NextRequest(origin + '/workspace?private=omitted', {
+    headers: { ...headers, cookie: 'authjs.session-token=' },
+  }));
+  assert.equal(expired.headers.get('location'), origin + '/recovery/session-expired');
+  for (const state of ['unauthorized', 'forbidden', 'session-expired', 'rate-limited', 'unavailable', 'offline']) {
+    const response = await run(new NextRequest(origin + '/recovery/' + state, { headers }));
+    assert.equal(response.headers.get('x-middleware-next'), '1');
+  }
+});
