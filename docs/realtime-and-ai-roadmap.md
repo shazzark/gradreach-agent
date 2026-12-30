@@ -2,7 +2,7 @@
 
 [Phase 14](phase-14-live-discovery.md) supersedes earlier website provider and startup instructions. Web search uses Gemini only. The live provider and hosted rollout remain unverified.
 
-The baseline is main at `6071182`. Phase 14 is implemented for local verification. Phases 15–17 are planned. Earlier milestones in the [implementation plan](implementation-plan.md) describe several versions of the product. A working adapter or passing fixture does not prove a live provider works.
+Phase 14 merged in PR #27. [Phase 15A](phase-15-application-pilot.md) begins with a synthetic benchmark. Phases 16–17 remain planned. Earlier milestones in the [implementation plan](implementation-plan.md) describe several versions of the product. A working adapter or passing fixture does not prove a live provider works.
 
 ## Where we stand
 
