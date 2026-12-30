@@ -1,3 +1,4 @@
+import { recordNotice, type SearchNotice } from '../domain/search-notices.ts';
 import { DEFAULT_DISCOVERY_SCHEDULE, MAX_DAILY_SEARCHES, searchesUsedOnDay, type DiscoveryRun, type DiscoverySchedule } from './automatic-discovery.ts';
 import { getLocalDateKey } from '../domain/outreach-queue.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -248,6 +249,7 @@ async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<Op
             source.counts.searches = 1;
             run.counts.searches += 1;
             const searchOptions = {
+              onNotice: (code: SearchNotice) => recordNotice(run, code),
               count: OPPORTUNITY_DISCOVERY_LIMITS.resultsPerSearch,
               acceptsUrl: (url: string) => exactHost(url, source.hosts),
               reserveFallback: async () => {

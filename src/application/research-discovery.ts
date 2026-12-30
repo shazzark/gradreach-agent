@@ -1,3 +1,4 @@
+import type { SearchNotice } from '../domain/search-notices.ts';
 import { createHash } from 'node:crypto';
 import { OFFICIAL_HOSTS_BY_REGION } from '../config/official-host-allowlist.ts';
 import { isSafeOpenWebUrl, safeOpenWebFetch } from './open-web-safety.ts';
@@ -72,6 +73,7 @@ export interface CandidatePreviewOutcome {
 }
 
 export interface DiscoveryOptions {
+  onNotice?: (code: SearchNotice) => void;
   mode?: DiscoveryMode;
   /** Explicitly reviewed official institutional hostnames, keyed by configured profile country. */
   officialHostsByRegion: Record<string, string[]>;
@@ -933,6 +935,7 @@ export async function discoverProfessorCandidates(input: {
         await input.options.onSearchTargeting?.({ country: region, mode: targetingMode });
         primarySearches += 1;
         const searchOptions = {
+          ...(input.options.onNotice ? { onNotice: input.options.onNotice } : {}),
           acceptsUrl: (url: string) => openWeb || matchingHosts.includes(diagnosticResultHostname(url) ?? ''),
           reserveFallback: async () => {
             if (searches >= maxSearches || (input.options.reserveSearch && !await input.options.reserveSearch())) return false;

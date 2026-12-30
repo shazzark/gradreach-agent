@@ -123,3 +123,18 @@ Local performance targets are LCP at or below 2.5 seconds and CLS at or below 0.
 | 1440 × 900 | 368 ms | 0 |
 
 These are lab samples. Check the deployed origin with PageSpeed Insights and monitor field data before drawing conclusions about real users.
+
+### When Gemini search stops working
+
+Open Discovery and select the run, or check the recent searches on Programs. New runs keep a short explanation even when Brave completes the search. These notices concern discovery only. Drafting and classification use their own model settings.
+
+| Notice | What to check |
+|---|---|
+| Model or endpoint unavailable, or request rejected | Confirm the exact API model ID in AI Studio for the project that owns `GEMINI_SEARCH_API_KEY`. Set `GEMINI_SEARCH_MODEL` to that ID and confirm it supports Google Search grounding and generateContent. A display name like “3.5” is insufficient. |
+| Key rejected or access denied | Check API restrictions, project permissions and model availability. A 403 alone does not establish a billing issue. |
+| Rate or quota limit | Wait before retrying. Review project usage and rate limits in AI Studio. A 429 alone does not mean credits ran out. |
+| Billing problem | Google explicitly reported billing disabled, required or not enabled. Review the linked project's billing status before changing any plan. |
+| Brave handled a backup search | The backup returned a response. Check saved results separately. A completed run can still have zero matches. |
+| Backup blocked or failed | Check the GradReach run and daily search budgets, then Brave availability and quota. |
+
+These messages appear after a search. They do not monitor balances or predict expiration. Operators can list Fly secret names with `fly secrets list --app gradreach-agent`. Never paste secret values into support messages. Stored notices contain only predefined codes and exclude raw provider messages, project metadata and queries.

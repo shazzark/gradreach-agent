@@ -1,3 +1,5 @@
+import { sanitizeOpportunityDiscoveryRun } from '../src/domain/opportunity-discovery.ts';
+import { GeminiSearchError } from '../src/infrastructure/gemini-search-provider.ts';
 import { SearchWithBackup } from '../src/infrastructure/search-provider.ts';
 import { opportunityElapsed, opportunityRunSummary } from '../src/web/opportunity-run-summary.ts';
 import assert from 'node:assert/strict';
@@ -200,4 +202,18 @@ test('funding and program fallback requires a second reservation and never excee
     assert.ok(run.stopReasons.includes('budget_exhausted'));
     assert.doesNotMatch(JSON.stringify(run), /sensitive/);
   }
+});
+
+test('program history retains only distinct safe notices when both providers fail', async () => {
+  const provider = new SearchWithBackup(
+    { async search() { throw new GeminiSearchError(403, 'billing'); } },
+    { async search() { throw new Error('private upstream response'); } });
+  const run = await runOpportunityDiscovery({ repositories: harness(provider).repositories,
+    provider, profile, requestId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' });
+  assert.deepEqual(run.searchNotices, ['billing', 'backup_failed']);
+  const restored = sanitizeOpportunityDiscoveryRun(JSON.parse(JSON.stringify({
+    ...run, searchNotices: [...run.searchNotices, 'private upstream response', 'constructor'],
+  })));
+  assert.deepEqual(restored.searchNotices, run.searchNotices);
+  assert.match(opportunityRunSummary(restored), /billing problem.*Brave backup also failed/);
 });

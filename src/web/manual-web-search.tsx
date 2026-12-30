@@ -1,5 +1,6 @@
 'use client';
 
+import { searchGuidance } from '../domain/search-notices.ts';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -91,12 +92,13 @@ export function ManualWebSearch({ countries, verifiedCountries, providerConfigur
 export function SearchSummaryCard({ run, unverifiedCount, reviewCount }: { run: DiscoveryRun; unverifiedCount?: number | undefined; reviewCount?: number | undefined }) {
   const errors = [run.failureCode, ...((run.resultDiagnostics ?? []).filter((item) => item.stage === 'official_page_fetch').map((item) => item.reason))].filter((item): item is string => Boolean(item));
   const providerStatus = run.failureCode?.startsWith('provider_')
-    ? run.failureCode : run.state === 'failed' ? 'not identified' : 'none recorded';
+    ? run.failureCode : run.state === 'failed' ? 'not identified' : run.searchNotices?.length ? 'see search details below' : 'none recorded';
   return <article className={`${ui.panel} ${ui.section}`} aria-label="Search summary">
     <div className={ui.cardTopline}><h2 className={ui.sectionTitle}>Search summary</h2><span className={ui.status}>{run.state}</span></div>
     <p className="text-sm"><strong>{run.country ?? 'Country unavailable'}</strong> · {run.mode ?? 'allowlist'} · <time dateTime={run.startedAt}>{run.startedAt}</time></p>
     <p className="text-sm text-muted">Search requests {run.counts.searches} · Pages fetched {run.counts.pageFetches ?? 0} · Results scanned {run.counts.results}</p>
     <p className="text-sm text-muted">New leads {run.counts.saved} · Confirmed professors {run.counts.professorsSaved ?? 0} · Human review {reviewCount ?? 'unavailable'} · Unverified hosts {unverifiedCount ?? 'unavailable'} · Duplicates {run.counts.duplicates} · Fetch failures {run.counts.fetchFailures} · Provider errors {providerStatus}</p>
+    {searchGuidance(run) && <p role="status" className={ui.warning}>{searchGuidance(run)}</p>}
     {errors.length > 0 && <p className={ui.warning}>Failure codes: {[...new Set(errors)].join(', ')}</p>}
     <Link href={`/discovery/runs/${encodeURIComponent(run.id)}`} className={ui.primaryButton}>View Search Details</Link>
   </article>;
