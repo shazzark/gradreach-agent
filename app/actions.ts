@@ -13,7 +13,7 @@ import { fetchOfficialPage } from '../src/application/research-discovery.ts';
 import { createSearchProvider, searchConfigured } from '../src/infrastructure/search-provider.ts';
 import { GeminiDraftProvider } from '../src/infrastructure/gemini-draft-provider.ts';
 import { createEmptyApplicantProfile, parseApplicantProfile } from '../src/domain/applicant-profile.ts';
-import { readProfilePreferenceList } from '../src/application/profile-preferences.ts';
+import { readAcademicBackground, readProfilePreferenceList, validateAcademicNumbers } from '../src/application/profile-preferences.ts';
 import { publishJobProgress } from '../src/infrastructure/job-progress-bus.ts';
 import { runOpportunityDiscovery } from '../src/application/opportunity-discovery.ts';
 
@@ -216,23 +216,29 @@ export async function saveProfileAction(form: FormData): Promise<never> {
       };
       const graduationYear = optionalNumber('graduationYear');
       if (graduationYear !== null && (!Number.isInteger(graduationYear) || graduationYear < 1900 || graduationYear > 2200)) throw new Error('Invalid graduation year');
+      const gpa = optionalNumber('gpa');
+      const gpaScale = optionalNumber('gpaScale');
+      const maxAnnualTuition = optionalNumber('maxAnnualTuition');
+      const tuitionCurrency = text(form, 'tuitionCurrency').toUpperCase();
+      validateAcademicNumbers(gpa, gpaScale, maxAnnualTuition, tuitionCurrency);
       const edited = parseApplicantProfile({
         ...base,
         applicant: {
           ...base.applicant,
+          academicBackground: readAcademicBackground(form, base.applicant.academicBackground),
           fullName: text(form, 'fullName'), email: text(form, 'email'), phone: text(form, 'phone'),
           nationality: text(form, 'nationality'), currentLocation: text(form, 'currentLocation'),
           degree: {
             ...base.applicant.degree,
             title: text(form, 'degreeTitle'), institution: text(form, 'degreeInstitution'), country: text(form, 'degreeCountry'),
-            graduationYear, classification: text(form, 'classification'), gpa: optionalNumber('gpa'),
-            gpaScale: optionalNumber('gpaScale'), gradingScaleDocument: text(form, 'gradingScaleDocument'),
+            graduationYear, classification: text(form, 'classification'), gpa,
+            gpaScale, gradingScaleDocument: text(form, 'gradingScaleDocument'),
           },
           target: {
             ...base.applicant.target, degreeLevel: 'masters', fields: list(form, 'fields'), countries: readProfilePreferenceList(form, 'targetCountry', 'countries'),
             intake: text(form, 'intake'), researchInterests: readProfilePreferenceList(form, 'researchInterest', 'researchInterests'),
             fundingTypes: list(form, 'fundingTypes'), timezone: text(form, 'timezone'),
-            maxAnnualTuition: optionalNumber('maxAnnualTuition'), tuitionCurrency: text(form, 'tuitionCurrency'),
+            maxAnnualTuition, tuitionCurrency,
           },
           englishEvidence: {
             testStatus: text(form, 'testStatus'), testName: text(form, 'testName'), score: text(form, 'testScore'),
