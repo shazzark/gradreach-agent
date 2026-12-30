@@ -1,3 +1,4 @@
+import { opportunityElapsed, opportunityRunSummary } from '../../../src/web/opportunity-run-summary.ts';
 import { ResearchHeading } from '../../../src/web/research-heading.tsx';
 import type { Metadata } from 'next';
 import { randomUUID } from 'node:crypto';
@@ -14,10 +15,11 @@ export const metadata: Metadata = { title: { absolute: 'GradReach | Programs' } 
 
 const facts = ['admissions', 'english', 'tuition', 'funding', 'intake', 'deadline'] as const;
 
-export default async function ProgramsPage({ searchParams }: { searchParams: Promise<{ country?: string; outcome?: string; q?: string; state?: string }> }) {
+export default async function ProgramsPage({ searchParams }: { searchParams: Promise<{ country?: string; outcome?: string; q?: string; state?: string; run?: string }> }) {
   const [{ programs, profile, candidates }, opportunityRuns, query] = await Promise.all([
     getOwnerWorkspace(), withOwnerData((repositories) => repositories.opportunityDiscoveryRuns.list(10)), searchParams,
   ]);
+  const selectedRun = query.state === 'discovered' ? opportunityRuns.find(run => run.id === query.run) : undefined;
   const configured = profile.applicant.target.countries;
   const providerReady = Boolean(process.env.SEARCH_PROVIDER_API_KEY?.trim());
   const linkedMscPages = linkedMscProgramEvidence(candidates);
@@ -39,7 +41,7 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
       action="View applications" href="/workspace?view=applications"/>
     {query.state === 'unavailable' ? <p className={ui.warning} role="status">We could not update your opportunities. Check the source details and try again.</p> : query.state === 'saved' ? <p className={ui.note} role="status">Program record saved.</p> : null}
     {query.state === 'duplicate' ? <p className={ui.note} role="status">An opportunity with this official source is already saved; no duplicate record was created.</p> : null}
-    {query.state === 'discovered' ? <p className={ui.note} role="status">The manual opportunity discovery run finished. Review its saved run history below.</p> : null}
+    {query.state === 'discovered' ? <p className={ui.note} role="status">{selectedRun ? opportunityRunSummary(selectedRun) : 'Check your recent search history below.'}</p> : null}
 
     <section className={`${ui.panel} ${ui.section}`} aria-label="Manual opportunity discovery">
       <div className={ui.cardTopline}><div><p className={ui.eyebrow}>Official sources only</p><h2 className={`${ui.sectionTitle} mb-0 mt-1`}>Discover programs, scholarships and careers</h2></div><span className={ui.tag}>Manual · up to 5 countries</span></div>
@@ -58,12 +60,12 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
         </label>
         <button className={ui.primaryButton} type="submit" disabled={!providerReady || !configured.length || !profile.applicant.target.researchInterests.length}>Search program, scholarship and career hosts</button>
       </form>
-      {opportunityRuns[0]?.stopReasons.includes('budget_exhausted') && <p className={ui.warning} role="status">The last run reached your daily search budget. Try again on the next discovery day.</p>}
+      {!selectedRun && opportunityRuns[0]?.stopReasons.includes('budget_exhausted') && <p className={ui.warning} role="status">The last run reached your daily search budget. Try again on the next discovery day.</p>}
     </section>
 
     <details className={ui.section} open={query.state === 'discovered'}>
       <summary className={ui.sectionTitle + ' cursor-pointer'}>Opportunity discovery history ({opportunityRuns.length})</summary>
-      {opportunityRuns.length ? <div className={ui.list}>{opportunityRuns.map((run) => <article className={ui.panel} key={run.id}><div className={ui.cardTopline}><div><p className={ui.eyebrow}>{run.countries.join(', ') || 'No countries selected'}</p><p className="mb-0 mt-1 text-xs text-muted">{run.startedAt}{run.completedAt ? ` · finished ${run.completedAt}` : ''}</p></div><span className={ui.status}>{run.state}</span></div><p className="mt-3 text-sm text-muted">{run.counts.searches} searches · {run.counts.results} results · {run.counts.pagesFetched} official pages fetched · {run.counts.interestMatches} interest matches · {run.counts.saved} saved · {run.counts.duplicates} duplicates · {run.counts.failures} failures</p><ul className="m-0 list-none space-y-1 p-0 text-xs text-muted">{run.sources.map((source) => <li key={`${source.country}-${source.source}-${source.hosts.join(',')}`}>{source.country} · {source.source} · {source.hosts.join(', ') || 'no verified host'} · {source.counts.saved} saved, {source.counts.duplicates} duplicates{source.stopReasons.length ? ` · ${source.stopReasons.join(', ')}` : ''}</li>)}</ul></article>)}</div> : <p className={ui.panel}>No searches yet. Start one above to review the results here.</p>}
+      {opportunityRuns.length ? <div className={ui.list}>{opportunityRuns.map((run) => <article className={ui.panel} key={run.id}><div className={ui.cardTopline}><div><p className={ui.eyebrow}>{run.countries.join(', ') || 'No countries selected'}</p><p className="mb-0 mt-1 text-xs text-muted">{run.startedAt}{run.completedAt ? ` · finished ${run.completedAt}` : ''}{opportunityElapsed(run)}</p></div><span className={ui.status}>{run.state}</span></div><p className="mt-3 text-sm text-muted">{run.counts.searches} searches · {run.counts.results} results · {run.counts.pagesFetched} official pages fetched · {run.counts.interestMatches} interest matches · {run.counts.saved} saved · {run.counts.duplicates} duplicates · {run.counts.rejected} rejected · {run.counts.failures} failures</p><ul className="m-0 list-none space-y-1 p-0 text-xs text-muted">{run.sources.map((source) => <li key={`${source.country}-${source.source}-${source.hosts.join(',')}`}>{source.country} · {source.source} · {source.hosts.join(', ') || 'no verified host'} · {source.counts.saved} saved, {source.counts.duplicates} duplicates{source.stopReasons.length ? ` · ${source.stopReasons.join(', ')}` : ''}</li>)}</ul></article>)}</div> : <p className={ui.panel}>No searches yet. Start one above to review the results here.</p>}
     </details>
 
     <section className={`${ui.panel} ${ui.section}`}>
