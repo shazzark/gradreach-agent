@@ -45,3 +45,22 @@ Times are single local measurements, including database writes. Two program sour
 Live verification is pending. With explicit permission and available Brave budget, configure the server's `SEARCH_PROVIDER_API_KEY` and use a synthetic account. Save the same countries and research interest (distributed systems). Run one manual Japan allowlist search and one Belgium program and funding sweep. A sweep can use multiple queries. Stop on budget or provider errors. Record only counts, duration and sanitized reason codes. Compare official source links privately, review matches, save progress, restart the local web process and check both accounts again. Never approve outreach for this check.
 
 Phase 14 can use these fixtures to test reconnect and polling behavior. Later phases will evaluate free-tier Gemini for background research and an interactive assistant. Keep evidence verification and human approval independent of model output. No model training, billing change, sending or deployment is part of this phase.
+
+## Phase 13B · Gemini-first discovery
+
+The original measurements above used fixtures. Keep the Brave-only procedure for comparison. For the Gemini pilot, use the following server settings on the web process and any separately authorized worker.
+
+| Configured keys | Discovery behavior |
+|---|---|
+| Neither | Web discovery disabled. Saved records stay available. |
+| Only `SEARCH_PROVIDER_API_KEY` | Existing Brave search |
+| Only `GEMINI_SEARCH_API_KEY` | Gemini with Google Search |
+| Both | Gemini first. Brave gets one attempt if the primary fails, returns no usable citations or returns only links outside the requested host set, provided another search slot is available. |
+
+Use a dedicated search key. The drafting key never enables discovery. Set `GEMINI_SEARCH_MODEL` to a model ID supporting Google Search if the default `gemini-2.5-flash` is unavailable. Verify the model and grounding allowance in [Google AI Studio](https://aistudio.google.com/) and [Google's pricing table](https://ai.google.dev/gemini-api/docs/pricing) before use. For a free-only pilot use an unbilled project. Verify Brave quota independently or omit its key. The app cannot determine account billing from a key. One Gemini request may generate multiple Google searches. The existing search limits count provider requests, not tokens, internal queries or dollars. No new usage dashboard, spending cap or billing change is included.
+
+Manual, scheduled and program searches reserve an extra slot for fallback. The five-request professor run ceiling and shared 20-search daily limit still apply. Hybrid refers to allowlisted and open-web legs, independently of provider choice. A single-request CLI run has no room for fallback. Legacy diagnostic stage names such as `brave_search` describe the search stage and cannot identify which provider handled a request.
+
+Only country, academic terms and source filters belong in queries. Keep personal details out of free-text interests. Both providers may receive the same query. Google may use free-tier content for product improvement. Check current grounding terms, including display requirements, before public rollout. The adapter discards generated answers, extracts HTTPS citation candidates and resolves Google citation redirects without forwarding credentials. Existing page retrieval, source verification and review rules still apply. Discarded or rejected pages after retrieval do not trigger more searches.
+
+For live verification, first test Gemini alone with synthetic interests so a successful Brave fallback cannot mask a configuration error. Check provider activity and independent official links. Repeat with both providers only when separately authorized and within quota. Record aggregate results and avoid logging prompts, keys or applicant data. Remove the Gemini search key to restore Brave-only operation.

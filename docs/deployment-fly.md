@@ -29,9 +29,11 @@ fly secrets set NEXT_PUBLIC_SITE_URL='https://<app-name>.fly.dev' --stage --app 
 
 `NEXT_PUBLIC_SITE_URL` is public and controls canonical URLs, social previews, crawler links and the sitemap. Use the custom domain if that is your canonical site. Omit paths, queries, fragments and credentials. The server reads the value at runtime and falls back to `AUTH_URL`.
 
-`MONGODB_DATABASE` is optional if the connection string selects the intended database. Verification, welcome and password recovery mail require `RESEND_API_KEY` and a verified sender in every environment. A missing or blank `AUTH_MAIL_FROM` falls back to `EMAIL_FROM`. Set `SEARCH_PROVIDER_API_KEY` for manual Brave discovery and optionally `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` for Gemini features.
+`MONGODB_DATABASE` is optional if the connection string selects the intended database. Verification, welcome and password recovery mail require `RESEND_API_KEY` and a verified sender in every environment. A missing or blank `AUTH_MAIL_FROM` falls back to `EMAIL_FROM`. Set `GEMINI_SEARCH_API_KEY` for Gemini with Google Search. Choose an available grounding-capable model using `GEMINI_SEARCH_MODEL` (default `gemini-2.5-flash`). Keep `SEARCH_PROVIDER_API_KEY` for Brave fallback or standalone search. See the [pilot checks](phase-13-search-reliability.md#phase-13b--gemini-first-discovery). Optionally set `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` for Gemini features.
 
 ```sh
+fly secrets set GEMINI_SEARCH_API_KEY='<dedicated-search-key>' --app <app-name>
+# Optional Brave backup
 fly secrets set SEARCH_PROVIDER_API_KEY='<brave-api-key>' --app <app-name>
 # Optional, only when using Gemini features:
 fly secrets set LLM_PROVIDER_API_KEY='<gemini-api-key>' --app <app-name>

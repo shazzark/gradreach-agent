@@ -10,7 +10,7 @@ import { DEFAULT_DISCOVERY_SCHEDULE, parseDiscoveryMode, runManualDiscovery, typ
 import { withOwnerData } from '../src/web/owner-data.ts';
 import { OFFICIAL_HOSTS_BY_REGION } from '../src/config/official-host-allowlist.ts';
 import { fetchOfficialPage } from '../src/application/research-discovery.ts';
-import { BraveSearchProvider } from '../src/infrastructure/brave-search-provider.ts';
+import { createSearchProvider, searchConfigured } from '../src/infrastructure/search-provider.ts';
 import { GeminiDraftProvider } from '../src/infrastructure/gemini-draft-provider.ts';
 import { createEmptyApplicantProfile, parseApplicantProfile } from '../src/domain/applicant-profile.ts';
 import { readProfilePreferenceList } from '../src/application/profile-preferences.ts';
@@ -140,7 +140,7 @@ export async function startManualSearchAction(form: FormData): Promise<{ runId?:
     const region = text(form, 'region');
     const mode = parseDiscoveryMode(form.get('mode'));
     const hosts = OFFICIAL_HOSTS_BY_REGION[region as keyof typeof OFFICIAL_HOSTS_BY_REGION] ?? [];
-    if (!process.env.SEARCH_PROVIDER_API_KEY?.trim()) return { error: 'A search provider key is required.' };
+    if (!searchConfigured()) return { error: 'A search provider key is required.' };
     if (mode === 'allowlist' && !hosts.length) return { error: 'This country has no reviewed hosts for allowlist search.' };
     const token = randomUUID();
     const response = await withOwnerData(async (repositories) => {
@@ -159,7 +159,7 @@ export async function startManualSearchAction(form: FormData): Promise<{ runId?:
           verifiedCountries: Object.keys(OFFICIAL_HOSTS_BY_REGION),
           officialHostsByRegion: { [region]: [...hosts] },
           countryCodesByRegion: {},
-          provider: new BraveSearchProvider(),
+          provider: createSearchProvider(),
           fetchPage: (url, allowed, openWeb) => fetchOfficialPage(url, allowed, fetch, undefined, openWeb),
           onProgress: publishJobProgress,
         }, region);
@@ -286,9 +286,9 @@ export async function discoverOpportunitiesAction(form: FormData): Promise<never
   try {
     const country = form.has('country') ? text(form, 'country') : '';
     runId = await withOwnerData(async (repositories) => {
-      if (!process.env.SEARCH_PROVIDER_API_KEY?.trim()) throw new Error('Search is unavailable');
+      if (!searchConfigured()) throw new Error('Search is unavailable');
       const profile = await repositories.profiles.get('primary');
-      const run = await runOpportunityDiscovery({ repositories, profile, provider: new BraveSearchProvider(), requestId, country });
+      const run = await runOpportunityDiscovery({ repositories, profile, provider: createSearchProvider(), requestId, country });
       return run.id;
     });
   } catch (error) { return handleActionFailure(error, '/programs'); }
