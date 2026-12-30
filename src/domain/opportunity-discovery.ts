@@ -15,6 +15,7 @@ export type OpportunityStopReason =
   | 'invalid_official_record'
   | 'duplicate_source'
   | 'duplicate_identity'
+  | 'worker_interrupted' | 'source_refreshed' | 'source_changed' | 'recheck_failed'
   | 'saved';
 
 export interface OpportunitySourceRun {
@@ -47,7 +48,7 @@ const SOURCE_VALUES: readonly OpportunitySearchSource[] = ['university', 'schola
 const STOP_VALUES: readonly OpportunityStopReason[] = [
   'budget_exhausted', 'no_verified_host', 'missing_configuration', 'missing_research_interests', 'provider_failure', 'no_results',
   'unverified_result_host', 'page_fetch_failed', 'page_fetch_budget', 'country_not_confirmed', 'no_interest_match',
-  'invalid_official_record', 'duplicate_source', 'duplicate_identity', 'saved',
+  'invalid_official_record', 'duplicate_source', 'duplicate_identity', 'saved', 'worker_interrupted', 'source_refreshed', 'source_changed', 'recheck_failed',
 ];
 
 /** Rebuilds a run from fixed enums, bounded names, and nonnegative counters before persistence. */

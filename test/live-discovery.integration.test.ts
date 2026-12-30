@@ -108,5 +108,17 @@ test('live discovery isolates opaque snapshots, progress, terminal notifications
   assert.deepEqual(await resolveLiveRun(db, alice, old.id), { key: 'old', kind: 'professor' });
   assert.equal(await resolveLiveRun(db, alice, partial.id), undefined);
   assert.ok(!JSON.stringify(snapshots).includes('private'));
+  const abandoned = { ...opportunity, id: 'interrupted', savedOpportunityIds: [savedId] };
+  await history.insertOne({ _id: abandoned.id, run: abandoned, updatedAt: new Date(0) });
+  await history.insertOne({ _id: 'manual', run: { ...run, trigger: 'manual' }, updatedAt: new Date(0) });
+  await readLiveRuns(db, bob);
+  assert.equal((await first.discoveryRuns.get('manual'))?.state, 'running');
+  await readLiveRuns(db, alice);
+  assert.equal((await first.discoveryRuns.get('manual'))?.failureCode, 'worker_interrupted');
+  const recovered = (await first.opportunityDiscoveryRuns.list()).find(item => item.id === abandoned.id);
+  assert.equal(recovered?.state, 'failed');
+  assert.deepEqual(recovered?.savedOpportunityIds, [savedId]);
+  assert.ok(recovered?.stopReasons.includes('worker_interrupted'));
+  assert.equal(await first.opportunityDiscoveryRuns.finish({ ...abandoned, state: 'completed' }), false);
   await assert.rejects(readLiveRuns(db, ' '), /Missing authenticated account/);
 });

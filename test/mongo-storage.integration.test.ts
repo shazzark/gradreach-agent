@@ -450,7 +450,7 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
         return urls.map(url => ({ title: 'Search title', excerpt: '', url }));
       } },
       fetchPage: async url => ({ url, html: url === mscUrl
-        ? '<h1>MSc Computing</h1><p>Study distributed systems. Apply online using the graduate portal.</p>'
+        ? '<h1>MSc Computing</h1><p>Study distributed systems in Belgium. Apply online using the graduate portal.</p>'
         : '<h1>Computing scholarship</h1><p>Funding for distributed systems in Belgium. Apply online using the scholarship portal.</p>' }),
     });
     const start = performance.now();
@@ -504,6 +504,42 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     }
     t.diagnostic(JSON.stringify({ fixture: 'program-and-funding', elapsedMs, counts: discovered.counts,
       reasons: discovered.sources.map(source => source.stopReasons), repeatDuplicates: repeat.counts.duplicates }));
+
+    stage = 'recheck_saved_evidence';
+    const recheckAccount = createUserRepositories(db, 'refresh-fixture');
+    const original = (await account.opportunities.list()).find(item => item.type === 'msc_program')!;
+    await recheckAccount.opportunities.save(original);
+    await recheckAccount.journey.update(original.id, 'start');
+    const recheck = (date: string, text: string, id: string) => runOpportunityDiscovery({
+      repositories: recheckAccount, profile: programPreferences, web: true, requestId: id.repeat(36),
+      now: () => new Date(date), provider: { async search() { return []; } },
+      fetchPage: async url => ({ url, html: '<h1>MSc Computing</h1><p>Study distributed systems in Belgium. ' + text + '</p>' }),
+    });
+    const refreshed = await recheck('2027-02-11', 'Apply online using the graduate portal.', 'a');
+    assert.equal(refreshed.counts.pagesFetched, 1);
+    assert.ok(refreshed.stopReasons.includes('source_refreshed'));
+    assert.equal((await recheckAccount.opportunities.get(original.id))?.reviewStatus, 'approved');
+    const recent = await recheck('2027-02-12', 'Unused', 'b');
+    assert.equal(recent.counts.pagesFetched, 0);
+    const failedCheck = await runOpportunityDiscovery({
+      repositories: recheckAccount, profile: programPreferences, web: true, requestId: 'd'.repeat(36),
+      now: () => new Date('2027-03-20'), provider: { async search() { return []; } },
+      fetchPage: async () => { throw new Error('private upstream diagnostics'); },
+    });
+    assert.ok(failedCheck.stopReasons.includes('recheck_failed'));
+    assert.equal(failedCheck.counts.searches, 3);
+    assert.doesNotMatch(JSON.stringify(failedCheck), /private upstream/);
+    assert.equal((await recheckAccount.opportunities.get(original.id))?.sourceEvidence?.checkedAt, '2027-02-11T00:00:00.000Z');
+    const cooldown = await recheck('2027-03-20T12:00:00Z', 'Unused', 'e');
+    assert.equal(cooldown.counts.pagesFetched, 0);
+    const changed = await recheck('2027-04-01', 'Apply via the new portal.', 'c');
+    assert.ok(changed.stopReasons.includes('source_changed'));
+    const updated = await recheckAccount.opportunities.get(original.id);
+    assert.equal(updated?.reviewStatus, 'pending');
+    assert.equal(updated?.sourceEvidence?.verification, 'unreviewed');
+    assert.equal(updated?.applicationInstructions?.summary, 'Apply via the new portal.');
+    assert.equal((await recheckAccount.journey.list())[0]?.started, true);
+    assert.equal((await account.opportunities.get(original.id))?.reviewStatus, 'approved');
 
     stage = 'discovery_incremental_restart_storage';
     const interruptedRun = {

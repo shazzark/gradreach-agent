@@ -1,3 +1,4 @@
+import { needsRecheck } from '../domain/evidence-freshness.ts';
 import type { ApplicantProfile } from '../domain/applicant-profile.ts';
 import { assessProgram, scholarshipChecks, type AssessmentFinding, type ProgramRecord } from '../domain/program-assessment.ts';
 import { reviewedRequirements } from '../domain/reviewed-requirements.ts';
@@ -5,7 +6,8 @@ import { safeOfficialSourceUrl } from './safe-source-url.ts';
 
 export function matchPriority(program: ProgramRecord, profile: ApplicantProfile, now: Date, outside: boolean) {
   const source = program.sourceEvidence;
-  const reviewed = program.reviewStatus === 'approved' && source?.verification === 'reviewed' &&
+  const stale = needsRecheck(program, now);
+  const reviewed = !stale && program.reviewStatus === 'approved' && source?.verification === 'reviewed' &&
     !source.uncertainty.trim() && Boolean(safeOfficialSourceUrl(source.sourceUrl)) && Date.parse(source.checkedAt) <= now.getTime();
   const kind = program.type ?? program.kind ?? 'msc_program';
   const strengths: string[] = [];
@@ -43,7 +45,7 @@ export function matchPriority(program: ProgramRecord, profile: ApplicantProfile,
       check('funding eligibility', result.funding, 'No reviewed funding route meets your recorded criteria and preferences.', 'A funding route matches your criteria. Confirm availability.');
     }
   }
-  const uncertain = Boolean(source?.uncertainty.trim()) || !safeOfficialSourceUrl(source?.sourceUrl);
+  const uncertain = stale || Boolean(source?.uncertainty.trim()) || !safeOfficialSourceUrl(source?.sourceUrl);
   const group = expired ? 5 : uncertain ? 4 : outside ? 3 : gaps.length ? 2 : reviewed ? 0 : 1;
-  return { group, strengths, gaps, unknown, checked: reviewed ? source.checkedAt.slice(0, 10) : '' };
+  return { stale, group, strengths, gaps, unknown, checked: reviewed ? source.checkedAt.slice(0, 10) : '' };
 }

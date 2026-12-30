@@ -63,7 +63,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
   const handoff = active && applicationHandoff(active, next, today);
   const action = next?.started ? tasks.find(([key]) => !next.done.includes(key))?.[1] :
     next?.done.length ? 'Resume your checklist' : 'Start a checklist';
-  const caution = active && !next?.started && (active.unverified
+  const caution = active && !next?.started && (active.unverified || active.priority.stale
     ? 'Verify the source with the institution before starting.'
     : active.priority.gaps[0]);
   const needsTargets = !countries.length || !interests.length;
@@ -165,7 +165,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
             <p className="my-4 border-l-2 border-green pl-3 text-sm">{item.rejected ? 'Rejected during review.' : item.reason}</p>
             {!item.rejected && !item.unverified && item.kind !== 'company_graduate_program' &&
               <section className="my-3 space-y-2 rounded-xl border border-line p-4 text-sm">
-                <h4 className="font-semibold">{item.priority.checked ? 'Your profile comparison' : 'Needs source review'}</h4>
+                <h4 className="font-semibold">{item.priority.stale ? 'Source needs a fresh check' : item.priority.checked ? 'Your profile comparison' : 'Needs source review'}</h4>
                 {!item.priority.checked && <p>Review the official evidence to check your qualifications.</p>}
                 {item.priority.gaps.length > 0 && <ul className="list-disc space-y-1 pl-5 text-amber-900">
                   {item.priority.gaps.map(gap => <li key={gap}>{gap}</li>)}

@@ -26,7 +26,7 @@ Confirmation is an operator assertion. The CLI cannot verify billing. Only synth
 - [**15B**](phase-15b-academic-profile.md) Capture academic background, grading scale, intake, language, funding needs and study preferences privately.
 - [**15C**](phase-15c-eligibility.md) Compare eligibility and funding from dated sources. Distinguish met, unmet and unknown requirements.
 - [**15D**](phase-15d-match-ranking.md) Explain ranked matches without predicting admission.
-- **15E** Recheck aging evidence and recover interrupted jobs.
+- [**15E**](phase-15e-evidence-recovery.md) Recheck aging evidence and recover interrupted jobs.
 - **16** Build a cited assistant with optional background research.
 - **17** Compare accuracy, scholarship classification, recommendation errors, citation quality, cost and latency on held-out data. Follow the [consent and training decision](realtime-and-ai-roadmap.md#phase-17--decide-whether-to-fine-tune).
 
