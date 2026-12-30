@@ -30,3 +30,18 @@ test('proxy redirects anonymous users and a legacy bypass variable cannot grant 
   const api = await authenticate(new NextRequest('https://gradreach.example/api/private', { headers: { host: 'gradreach.example' } }));
   assert.equal(api.status, 401);
 });
+
+test('anonymous missing pages reach the 404 without exposing protected routes or query data', async t => {
+  const previous = process.env;
+  t.after(() => { process.env = previous; });
+  process.env = { ...previous, AUTH_TRUST_HOST: 'true', AUTH_SECRET: randomBytes(32).toString('hex') };
+  const { proxy } = await import('../proxy.ts');
+  const run = proxy as unknown as (request: NextRequest) => Promise<Response>;
+  const request = (path: string) => new NextRequest('https://gradreach.example' + path, { headers: { host: 'gradreach.example' } });
+  const missing = await run(request('/unknown-page?private=omitted'));
+  const destination = new URL(missing.headers.get('x-middleware-rewrite')!);
+  assert.equal(destination.pathname, '/404');
+  assert.equal(destination.search, '');
+  assert.equal((await run(request('/discovery/runs/example'))).status, 307);
+  assert.equal((await run(request('/api/unknown'))).status, 401);
+});

@@ -94,7 +94,7 @@ export function PasswordRecovery({ direct }: { direct: boolean }) {
   const visibleEmail = request || (needsAddress && verify);
   const button = request ? 'Send reset code' : verify ? 'Verify code' : 'Set new password';
 
-  return <form key={step} className="mt-5 grid gap-4" onSubmit={(event) => {
+  return <form key={step} className="grid gap-4" onSubmit={(event) => {
     event.preventDefault();
     if (request) return requestCode();
     if (verify) return checkCode(code);
@@ -108,6 +108,9 @@ export function PasswordRecovery({ direct }: { direct: boolean }) {
       } else setMessage(result.message);
     });
   }}>
+    <div aria-hidden="true" className="flex gap-2">
+      {[1, 2, 3].map(n => <span key={n} className={`h-1.5 flex-1 rounded-full ${n <= (request ? 1 : verify ? 2 : 3) ? 'bg-green' : 'bg-line'}`}/>)}
+    </div>
     <p className="text-sm text-muted" role="status">
       {request ? '1 of 3 · Enter your account email.' : verify ? '2 of 3 · Enter your six-digit code within 15 minutes.' : '3 of 3 · Choose a new password.'}
     </p>

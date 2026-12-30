@@ -23,8 +23,6 @@ fly secrets set MONGODB_URI='<atlas-connection-string>' MONGODB_DATABASE='<datab
 
 `MONGODB_DATABASE` is optional if the connection string selects the intended database. Production verification and password recovery require both `RESEND_API_KEY` and `AUTH_MAIL_FROM`; configure a sender verified with Resend. `EMAIL_FROM` is accepted when `AUTH_MAIL_FROM` is unset. Set `SEARCH_PROVIDER_API_KEY` for manual Brave discovery and optionally `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` for Gemini features:
 
-The application reads `RESEND_API_KEY` when creating the mailer and does not strip or rewrite it. A key containing whitespace is rejected; update the Fly secret with the exact value rather than logging or printing it. `AUTH_MAIL_FROM` takes precedence when nonblank; otherwise `EMAIL_FROM` is used. Sender values are trimmed and malformed senders are rejected. Account-mail logs include a sanitized category and HTTP status; a 401 indicates an authentication failure, while 403 can indicate sender, domain, permission, or sandbox restrictions. Only allowlisted provider error names are logged. Inspect Fly logs and Resend's domain and account settings without exposing keys, addresses, or codes.
-
 ```sh
 fly secrets set SEARCH_PROVIDER_API_KEY='<brave-api-key>' --app <app-name>
 # Optional, only when using Gemini features:
@@ -32,6 +30,16 @@ fly secrets set LLM_PROVIDER_API_KEY='<gemini-api-key>' --app <app-name>
 ```
 
 Auth.js is used for sessions, but the current application has **no Google OAuth provider**; there is no Google callback URI to configure. There is no cron endpoint requiring `CRON_SECRET`. `AUTH_TRUST_HOST=true` assumes the app is accessed through the trusted Fly host; set `AUTH_URL` to the actual canonical HTTPS origin. Leave `AUTH_TRUST_PROXY` unset unless a trusted proxy is confirmed to replace client-supplied forwarding headers. When unset, rate limiting uses a shared unknown-IP key, which can affect multiple users.
+
+## Diagnose account mail
+
+`[account-mail] delivery_forbidden status=403 code=validation_error` means Resend rejected the email request. This line alone cannot identify which provider rule applied. A 401 indicates authentication failure. A 403 can result from test-recipient restrictions, sender-domain verification, or key scope. A successful MongoDB health check does not test Resend.
+
+1. Run `fly status --app <app-name>` and `fly secrets list --app <app-name>`. Check the intended app, release, and that the relevant secrets are deployed to all active Machines. Staged changes have no effect until applied. Inspect names and deployment status only.
+2. Confirm privately that `RESEND_API_KEY` contains the exact token with no whitespace, quotes, or Bearer prefix. GradReach reads the key at mailer creation and adds the prefix. In Resend → API Keys, confirm the key is active in the team that owns the sending domain and has send permission for that domain.
+3. Check the sender in your private configuration. A nonblank `AUTH_MAIL_FROM` overrides `EMAIL_FROM`. Blank values fall through, and a malformed nonblank primary sender fails closed. Use a single mailbox or `GradReach <mailbox@your-domain.example>`, substituting the actual verified domain. In Resend → Domains, check the exact sending domain or subdomain is Verified and that the DNS records requested by Resend are present.
+4. In `fly logs --app <app-name>`, look for the account-mail category near the failed request. The fixed hint `sandbox_recipient` means the provider reported test-only delivery. With the Resend test sender, use the Resend account owner's own address for tests and configure a verified sender for other recipients. The hint `sender_domain_unverified` means the provider reported an unverified domain. For `unknown`, match the timestamp to the request in Resend → Logs and review the restriction privately. Do not share raw logs, request bodies, addresses, codes, or credentials.
+5. After correcting settings, request a fresh code from the verification page after its cooldown. Check delivery in Resend → Emails. A rejected request may leave a pending account, so repeated signup is unnecessary.
 
 ## MongoDB Atlas networking and TLS
 

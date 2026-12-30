@@ -1,3 +1,5 @@
+import { NextResponse } from 'next/server';
+import { workspaceNavigation } from './src/web/workspace-navigation.ts';
 import NextAuth from 'next-auth';
 import { withAccountAuth } from './src/web/account-service.ts';
 import { isPublicWebsitePath } from './src/web/owner-access.ts';
@@ -36,6 +38,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (isPublicWebsitePath(request.nextUrl.pathname)) return true;
       if (session?.user?.id) return true;
       if (request.nextUrl.pathname.startsWith('/api/')) return Response.json({ error: 'unauthorized' }, { status: 401 });
+      // Serve only the static missing-page destination for unrecognized anonymous GETs.
+      const path = request.nextUrl.pathname;
+      if (request.method === 'GET' && !workspaceNavigation.some(({ href }) => path === href || path.startsWith(href + '/'))) {
+        const missing = request.nextUrl.clone();
+        missing.pathname = '/404';
+        missing.search = '';
+        return NextResponse.rewrite(missing);
+      }
       return false;
     },
   },

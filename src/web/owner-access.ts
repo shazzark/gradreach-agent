@@ -1,7 +1,7 @@
 export const DEFAULT_WORKSPACE_PATH = '/workspace';
 
 export function isPublicWebsitePath(pathname: string): boolean {
-  return ['/', '/login', '/signup', '/verify-email', '/forgot-password', '/reset-password', '/sign-in', '/icon.svg', '/apple-icon', '/manifest.webmanifest'].includes(pathname)
+  return ['/', '/404', '/login', '/signup', '/verify-email', '/forgot-password', '/reset-password', '/sign-in', '/icon.svg', '/apple-icon', '/manifest.webmanifest'].includes(pathname)
     || pathname === '/api/health' || pathname === '/api/account/login' || pathname === '/api/auth' || pathname.startsWith('/api/auth/');
 }
 

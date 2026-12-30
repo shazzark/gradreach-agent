@@ -36,6 +36,10 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
     async () => { throw new Error('synthetic mail outage'); }, () => now);
   await unavailableMail.signup({ name: 'Mail Failure', email: 'outage@example.test', password: pass });
   await auth.signup({ name:'Example Person', email, password: pass });
+  const duplicateSignup = () => auth.signup({ name: 'Changed', email: ' PERSON@example.test ', password: 'Changedpassword123' });
+  await assert.rejects(duplicateSignup(), (error: unknown) => error instanceof AuthError && error.status === 409);
+  await assert.rejects(duplicateSignup(), (error: unknown) => error instanceof AuthError && error.status === 429);
+  assert.equal(await db.collection('users').countDocuments({ email }), 1);
   assert.equal(delivered.length, 1);
   assert.match(delivered[0]!.code, /^\d{6}$/);
   const stored = await db.collection('email_verification_tokens').findOne({});
@@ -72,6 +76,7 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
     await assert.rejects(auth.login({ email, password: 'wrong123' }), (error: unknown) => error instanceof AuthError && error.status === 401);
   }
   await assert.rejects(auth.login({ email, password: 'wrong123' }), (error: unknown) => error instanceof AuthError && error.status === 429 && !!error.lockedUntil && error.lockedUntil.getTime() - now.getTime() === 60 * 60_000);
+  await assert.rejects(duplicateSignup(), (error: unknown) => error instanceof AuthError && error.status === 409);
   await auth.forgot({ email });
   assert.equal(delivered.length, 2);
   assert.equal(delivered[1]!.purpose, 'reset');
