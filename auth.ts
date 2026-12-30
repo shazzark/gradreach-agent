@@ -46,6 +46,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         missing.search = '';
         return NextResponse.rewrite(missing);
       }
+      if (request.method === 'GET' && (request.cookies.has('authjs.session-token') ||
+          request.cookies.has('__Secure-authjs.session-token'))) {
+        return NextResponse.redirect(new URL('/recovery/session-expired', request.url));
+      }
       return false;
     },
   },

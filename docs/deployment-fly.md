@@ -69,6 +69,17 @@ Exit the SSH session when finished. Check Atlas networking, TLS, credentials and
 
 If startup logs say `tsc: not found` while running `npm run start`, check that the deployed image was built from the current `main` commit and that the machine has no stale command or entrypoint override. Older revisions compiled a custom server at startup; the current image starts Next.js directly without compiling on the machine, using the `PORT` environment variable. Inspect the machine configuration with `fly machine status <machine-id> --app <app-name>` and review any custom overrides before redeploying. Do not install development dependencies on the running machine as a workaround.
 
+## Custom domain and hosting outages
+
+An expired domain, failed DNS lookup or failed browser TLS handshake can prevent a request from reaching Next.js. No App Router boundary or redirect can display a page in that case. Publish an independently hosted status page on a separate registered domain and share its address in advance.
+
+1. Compare `https://<app-name>.fly.dev/api/health` with `https://<hostname>/api/health`. If only the custom hostname fails, check the registrar for expiration, holds and nameserver delegation. Renew the domain if necessary and enable renewal alerts.
+2. Check authoritative DNS records against the Fly custom-domain instructions. For direct Fly routing, compare A and AAAA records with `fly ips list --app <app-name>`. For a proxied Cloudflare record, check the configured origin target in Cloudflare.
+3. Run `fly certs check <hostname> --app <app-name>` and resolve any certificate validation or renewal errors. With a CDN, also check the browser-facing certificate there. Never bypass certificate warnings.
+4. If DNS and browser TLS work but the origin is down, check Fly machine health and the Fly status page. A CDN such as Cloudflare can serve a static maintenance response with HTTP 503 and `Retry-After` for origin failures. Keep API responses machine-readable and never cache signed-in content or include request details on the fallback page.
+
+After recovery, verify both health URLs and the public home page before clearing the incident on the independent status page.
+
 ## Post-deployment smoke test
 
 1. Open `https://<app-name>.fly.dev` and request `https://<app-name>.fly.dev/api/health`; expect HTTP 200 and `{"ok":true}`.

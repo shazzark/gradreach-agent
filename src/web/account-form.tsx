@@ -7,6 +7,7 @@ import {
   resendAction, signupAction, verifyAction,
 } from './account-actions.ts';
 import { PasswordRecovery } from './password-recovery.tsx';
+import { loginFailure, recovery, type RecoveryState } from './recovery.ts';
 import { ui } from './ui-classes.ts';
 
 type FormKind = 'signup' | 'login' | 'verify' | 'forgot' | 'reset';
@@ -26,6 +27,7 @@ function rememberEmail(email: string, justRequested: boolean) {
 function LoginForm() {
   const router = useRouter();
   const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<RecoveryState>();
   const [message, setMessage] = useState('');
   useEffect(() => {
     try {
@@ -41,6 +43,7 @@ function LoginForm() {
     const form = new FormData(event.currentTarget);
     setPending(true);
     setMessage('');
+    setFailure(undefined);
     try {
       const response = await fetch('/api/account/login', {
         method: 'POST',
@@ -57,11 +60,11 @@ function LoginForm() {
         router.push('/verify-email');
         return;
       }
-      if (response.status === 429) setMessage('Invalid email or password. Please try again later.');
-      else if (response.status >= 500) setMessage('Sign in is unavailable. Please try again.');
+      const state = loginFailure(response.status);
+      if (state) setFailure(state);
       else setMessage('Invalid email or password');
     } catch {
-      setMessage('Sign in is unavailable. Please try again.');
+      setFailure('offline');
     } finally {
       setPending(false);
     }
@@ -69,6 +72,10 @@ function LoginForm() {
   return <form onSubmit={submit} className="grid gap-4">
     <label className={ui.formLabel}>Email address<input className={ui.input} name="email" type="email" autoComplete="email" maxLength={254} required/></label>
     <label className={ui.formLabel}>Password<input className={ui.input} name="password" type="password" autoComplete="current-password" maxLength={72} required/></label>
+    {failure && <div role="alert" className={ui.warning}>
+      <strong>{recovery[failure][1]}</strong> {recovery[failure][2]}{' '}
+      <Link className="underline" href={`/recovery/${failure}`}>Recovery options</Link>
+    </div>}
     {message && <p className={message.startsWith('Email verified') ? ui.note : ui.warning} role="status">{message}</p>}
     <button type="submit" className={ui.primaryButton} disabled={pending}>{pending ? 'Please wait…' : 'Sign in'}</button>
   </form>;

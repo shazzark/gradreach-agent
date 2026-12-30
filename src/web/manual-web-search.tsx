@@ -43,7 +43,7 @@ export function ManualWebSearch({ countries, verifiedCountries, providerConfigur
       if (result.error) setError(result.error);
       router.refresh();
     } catch {
-      setError('The search could not be completed. Check the saved run for details.');
+      setError('We couldn’t confirm whether the search started. Check your connection and refresh recent runs before trying again.');
       router.refresh();
     } finally {
       submitting.current = false;
@@ -76,7 +76,7 @@ export function ManualWebSearch({ countries, verifiedCountries, providerConfigur
       <div className="sm:col-span-2">
         <button type="submit" className={ui.primaryButton} disabled={Boolean(reason)} aria-describedby={reason ? 'manual-search-disabled' : undefined}>Start Web Search Now</button>
         {reason && <p id="manual-search-disabled" className="mt-2 text-sm text-muted">{reason}</p>}
-        {error && <p className={ui.warning} role="alert">{error}</p>}
+        {error && <p className={ui.warning} role="alert">{error} <button type="button" className="underline" onClick={() => router.refresh()}>Refresh recent runs</button></p>}
       </div>
     </form>
     {active && <div className="mt-6 flex items-center gap-4 rounded-xl border border-green/15 bg-green-soft p-4" role="status" aria-live="polite">

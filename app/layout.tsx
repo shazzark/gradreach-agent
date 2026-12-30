@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { ConnectionNotice } from '../src/web/recovery-panel.tsx';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -10,5 +11,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body>{children}</body></html>;
+  return <html lang="en"><body><ConnectionNotice/>{children}</body></html>;
 }

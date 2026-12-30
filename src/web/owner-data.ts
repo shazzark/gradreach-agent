@@ -12,7 +12,7 @@ export type { OwnerWorkspace } from './owner-workspace-loader.ts';
 
 export async function requireOwner() {
   const session = await auth();
-  if (!session?.user?.id) redirect('/login');
+  if (!session?.user?.id) redirect('/recovery/unauthorized');
   return session;
 }
 
