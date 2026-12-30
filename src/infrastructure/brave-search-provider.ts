@@ -1,3 +1,4 @@
+import type { SearchNotice } from '../domain/search-notices.ts';
 import { failureForHttpStatus, safeBraveErrorResponseDiagnostics, safeBraveResponseDiagnostics, sanitizedIntegrationError, SanitizedIntegrationError } from './sanitized-failure.ts';
 
 export interface SearchResult {
@@ -30,6 +31,7 @@ export function diagnosticResultHostname(value: string): string | null {
 }
 
 export interface SearchOptions {
+  onNotice?: (code: SearchNotice) => void;
   /** A backup request must acquire its own slot before contacting another provider. */
   reserveFallback?: () => Promise<boolean>;
   singleAttempt?: boolean;

@@ -1,4 +1,4 @@
-import { createSearchProvider } from '../infrastructure/search-provider.ts';
+import { createCliSearchProvider } from '../infrastructure/search-provider.ts';
 import '../infrastructure/local-env.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -176,7 +176,7 @@ export async function runDiscoveryPreview(region: DiscoveryRegion, input: Discov
     let failureCode: string | undefined;
     const coverageStopReasons = new Set<string>();
     const rateLimitState = input.rateLimitState ?? { lastRequestAt: 0 };
-    const baseProvider = input.provider ?? createSearchProvider();
+    const baseProvider = input.provider ?? createCliSearchProvider();
     try {
       const result = await discoverProfessorCandidates({
         profile,

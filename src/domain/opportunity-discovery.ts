@@ -1,3 +1,4 @@
+import { safeNotices, type SearchNotices } from './search-notices.ts';
 export type OpportunitySearchSource = 'university' | 'scholarship' | 'company';
 export type OpportunityStopReason =
   | 'budget_exhausted'
@@ -26,7 +27,7 @@ export interface OpportunitySourceRun {
 }
 
 /** Content-free history stored beside existing professor discovery runs in the same collection. */
-export interface OpportunityDiscoveryRun {
+export interface OpportunityDiscoveryRun extends SearchNotices {
   system: 'opportunity';
   id: string;
   trigger: 'manual';
@@ -35,6 +36,7 @@ export interface OpportunityDiscoveryRun {
   countries: string[];
   state: 'running' | 'completed' | 'partial' | 'failed';
   counts: { searches: number; results: number; pagesFetched: number; interestMatches: number; saved: number; duplicates: number; rejected: number; failures: number };
+  savedOpportunityIds?: string[];
   sources: OpportunitySourceRun[];
   stopReasons: OpportunityStopReason[];
 }
@@ -77,6 +79,11 @@ export function sanitizeOpportunityDiscoveryRun(value: OpportunityDiscoveryRun):
   return {
     system: 'opportunity', id: value.id, trigger: 'manual', startedAt: value.startedAt,
     ...(value.completedAt ? { completedAt: value.completedAt } : {}), countries, state: value.state,
+    ...(value.searchNotices ? { searchNotices: safeNotices(value.searchNotices) } : {}),
+    ...(Array.isArray(value.savedOpportunityIds) ? {
+      savedOpportunityIds: value.savedOpportunityIds.filter(id => typeof id === 'string' && /^opportunity-[a-f0-9]{32}$/.test(id))
+        .slice(0, OPPORTUNITY_DISCOVERY_LIMITS.pageFetchesPerRun),
+    } : {}),
     counts, sources, stopReasons,
   };
 }

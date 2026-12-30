@@ -1,3 +1,4 @@
+import { recordNotice, type SearchNotices } from '../domain/search-notices.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { parseDiscoveryMode } from '../domain/discovery-scheduling.ts';
 import type { ApplicantProfile } from '../domain/applicant-profile.ts';
@@ -76,7 +77,7 @@ export interface DiscoveryResultDiagnostic {
   interestMatched?: boolean | null;
   savedRecords?: Array<{ kind: 'confirmed_professor' | 'qualified_lead'; id: string }>;
 }
-export interface DiscoveryRun {
+export interface DiscoveryRun extends SearchNotices {
   mode?: DiscoveryMode;
   progressStage?: JobProgressStage;
   savedLeadIds?: string[];
@@ -336,6 +337,7 @@ async function runDiscoveryCountry(input: AutomaticDiscoveryInput, country: stri
       provider: input.provider,
       repository: input.repositories.candidates,
       options: {
+        onNotice: code => recordNotice(run, code),
         mode,
         officialHostsByRegion: input.officialHostsByRegion,
         countryCodesByRegion: input.countryCodesByRegion,
@@ -560,6 +562,7 @@ export async function runAutomaticDiscovery(input: AutomaticDiscoveryInput) {
       if (remainingSearches <= 0) break;
       const countryRunId = `${runId}:country:${country}`;
       const countryRun = await runDiscoveryCountry(input, country, slot, now, countryRunId, { slotId: runId, searchBudget: remainingSearches, inspectionBudget: DISCOVERY_LIMITS.inspectionsPerRun - counts.inspected, day: localParts(now, current.timeZone).date, usedToday });
+      for (const code of countryRun?.searchNotices ?? []) recordNotice(batch, code);
       remainingSearches -= countryRun?.counts.searches ?? 0;
       const outcome = { country, mode, hostless: !input.officialHostsByRegion[country]?.length, runId: countryRunId, state: countryRun?.state === 'completed' ? 'completed' as const : 'failed' as const,
         ...(countryRun?.failureCode ? { failureCode: countryRun.failureCode } : !countryRun ? { failureCode: 'duplicate_country_claim' } : {}),

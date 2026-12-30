@@ -257,7 +257,7 @@ export class OpportunityDiscoveryRunRepository {
   }
   async recordProgress(run: OpportunityDiscoveryRun): Promise<void> {
     const safe = sanitizeOpportunityDiscoveryRun(run);
-    await this.collection.updateOne({ _id: safe.id, 'run.system': 'opportunity', 'run.state': 'running' }, { $set: { 'run.counts': safe.counts, updatedAt: new Date() } });
+    await this.collection.updateOne({ _id: safe.id, 'run.system': 'opportunity', 'run.state': 'running' }, { $set: { 'run.counts': safe.counts, 'run.savedOpportunityIds': safe.savedOpportunityIds ?? [], updatedAt: new Date() } });
   }
   async recordSource(runId: string, source: OpportunityDiscoveryRun['sources'][number]): Promise<void> {
     if (!/^[A-Za-z0-9_-]{1,100}$/.test(runId)) return;

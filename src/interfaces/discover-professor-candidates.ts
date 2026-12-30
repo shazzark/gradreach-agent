@@ -1,4 +1,4 @@
-import { createSearchProvider } from '../infrastructure/search-provider.ts';
+import { createCliSearchProvider } from '../infrastructure/search-provider.ts';
 import '../infrastructure/local-env.ts';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -102,7 +102,7 @@ export async function runDiscoveryPilot(region: DiscoveryRegion, input: Discover
         await storage.repositories.candidates.save(candidate);
       },
     };
-    const baseProvider = input.provider ?? createSearchProvider();
+    const baseProvider = input.provider ?? createCliSearchProvider();
     const provider: SearchProvider = {
       async search(query, options) {
         onStage('brave_search');

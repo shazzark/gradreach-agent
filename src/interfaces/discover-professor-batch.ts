@@ -1,4 +1,4 @@
-import { createSearchProvider } from '../infrastructure/search-provider.ts';
+import { createCliSearchProvider } from '../infrastructure/search-provider.ts';
 import '../infrastructure/local-env.ts';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -77,7 +77,7 @@ export async function runFiveCountryProfessorBatch(options: DiscoveryBatchOption
     const existingIds = new Set(existing.map((candidate) => candidate.id));
     const attemptedCountries: string[] = [];
     const searchFailures: Array<{ country: string; kind: string; providerStatus: 'rate_limited' | 'error'; statusCode?: number; braveErrorCode?: string }> = [];
-    const baseProvider = createSearchProvider();
+    const baseProvider = createCliSearchProvider();
     const provider: SearchProvider = {
       async search(query: string, options?: SearchOptions) {
         const country = options?.region;

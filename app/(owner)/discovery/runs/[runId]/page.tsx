@@ -1,3 +1,4 @@
+import { searchGuidance } from '../../../../../src/domain/search-notices.ts';
 import { ResearchHeading } from '../../../../../src/web/research-heading.tsx';
 import Link from 'next/link';
 import { linkedMscProgramEvidence } from '../../../../../src/application/program-page-evidence.ts';
@@ -33,7 +34,7 @@ export default async function DiscoveryRunPage({ params }: { params: Promise<{ r
   return <main className="mx-auto min-w-0 max-w-6xl">
     <ResearchHeading title={run.country ?? run.countries?.join(', ') ?? 'Search details'} description={<>{run.mode ?? 'allowlist'} · {run.state} · Started {discoveryTimestamp(run.startedAt) ?? 'unknown'}{run.completedAt ? ` · Finished ${discoveryTimestamp(run.completedAt) ?? 'unknown'}` : ''}</>} href="/discovery" action="Back to search"/>
     <div className={ui.actions}><Link className={ui.secondaryButton} href={`/leads?run=${encodeURIComponent(run.id)}`}>View leads from this run</Link></div>
-    <details open={Boolean(run.failureCode)} className={ui.section}><summary className="cursor-pointer font-semibold">What this search did</summary>
+    {searchGuidance(run) && <p className={ui.warning}>{searchGuidance(run)}</p>}<details open={Boolean(run.failureCode)} className={ui.section}><summary className="cursor-pointer font-semibold">What this search did</summary>
       <div className={ui.panel}><p>{run.counts.searches} search requests · {run.counts.pageFetches ?? 0} pages fetched · {run.counts.results} results scanned</p>
         <p>{run.counts.duplicates} duplicates · {run.counts.rejections} rejected · {run.counts.fetchFailures} fetch failures</p>
         {run.failureCode ? <p className={ui.warning}>Provider or run error: {run.failureCode}</p> : null}

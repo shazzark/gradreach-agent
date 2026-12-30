@@ -8,7 +8,7 @@ export const steps = [
 export const faq = [
   ['Is GradReach free?', 'Yes. You can create a free account, save matches and track applications. Universities may charge their own application fees.'],
   ['Do you send emails on my behalf?', 'No. GradReach sends account messages such as verification and reset codes. You can review outreach drafts, but automatic delivery to professors is disabled by default and unavailable for web accounts.'],
-  ['Which countries are supported?', 'Reviewed university sources cover 42 countries, including Canada, Belgium, Japan and Australia. Coverage varies by institution. You can also search for professors in other countries using open-web or hybrid mode.'],
+  ['Which countries are supported?', 'Reviewed university sources cover 42 countries, including Canada, Belgium, Japan and Australia. Coverage varies by institution. Gemini searches the web for any country in your profile. Check each source before applying.'],
   ['How do you avoid guessing eligibility or funding?', 'GradReach compares your profile with documented requirements. Missing or ambiguous evidence stays unclear. A research match cannot confirm admission or a scholarship.'],
   ['What happens to unverified sources?', 'Leads from unverified hosts go to human review. They cannot be used to generate or approve outreach drafts.'],
   ['How is my data stored?', 'GradReach stores profile details, saved opportunities and checklist progress in MongoDB, with access scoped to your account. Passwords and one-time codes are stored as hashes.'],

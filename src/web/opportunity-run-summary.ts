@@ -1,13 +1,19 @@
+import { searchGuidance } from '../domain/search-notices.ts';
 import type { OpportunityDiscoveryRun } from '../domain/opportunity-discovery.ts';
 
 /** Use only account-scoped persisted outcomes. Never interpolate provider responses. */
 export function opportunityRunSummary(run: OpportunityDiscoveryRun): string {
+  return [outcome(run), searchGuidance(run)].filter(Boolean).join(' ');
+}
+
+function outcome(run: OpportunityDiscoveryRun): string {
   const { counts, state, stopReasons } = run;
   if (state === 'running') return 'Search in progress. Refresh to check again.';
   const saved = counts.saved ? ` Saved for review: ${counts.saved}.` : '';
   if (stopReasons.includes('budget_exhausted')) {
     return 'The daily search budget is used up. Try again on the next discovery day.' + saved;
   }
+  if (counts.searches && stopReasons.includes('missing_configuration')) return 'Search configuration needs attention.' + saved;
   if (stopReasons.includes('missing_configuration') || stopReasons.includes('missing_research_interests')) {
     return 'Check your profile for a target country and a research interest.';
   }
