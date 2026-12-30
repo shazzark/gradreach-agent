@@ -1,5 +1,7 @@
 # Implementation Plan
 
+[Phase 14](phase-14-live-discovery.md) supersedes earlier website provider and startup instructions. Web search uses Gemini only. The live provider and hosted rollout remain unverified.
+
 > Historical phase records below describe the single-owner prototype at the dates stated. They are retained as development history and do not describe the current account-based architecture or establish a deployment.
 
 ## Account-based transition in progress
@@ -8,7 +10,7 @@
 
 The repository is moving to accounts with email verification, password recovery, Auth.js encrypted sessions, and MongoDB workspace records scoped to a user ID. The current development code checks the session token version against the account record so logout and password reset can revoke sessions. Login attempts, email codes, and audit events are stored in MongoDB. Configuration includes `AUTH_SECRET`, `AUTH_URL`, `AUTH_TRUST_HOST`, optional trusted-proxy handling with `AUTH_TRUST_PROXY`, and the Resend mail settings `RESEND_API_KEY` and `AUTH_MAIL_FROM`.
 
-The website uses standard Next.js startup and no longer reads local professor preview reports in its UI. Manual discovery retains bounded search and source review. The discovery worker processes verified accounts using isolated workspaces. The legacy Gmail worker operates on separate prototype collections and does not serve account workspaces. Per-user Gmail authorization and exhaustive application discovery remain incomplete. The [post-PR #21 audit](spec-gap-audit.md) records the current gaps and changes. Program discovery now uses a shared daily budget and preserves explicit application instructions for review. The workspace supports account-scoped matching, saving and resumable checklists. Live services and public deployment have not been verified in this transition. Current verification must be reported from the actual test run for the active checkout.
+The website uses a shared Next.js and Socket.IO server and no longer reads local professor preview reports in its UI. Manual discovery retains bounded search and source review. The discovery worker processes verified accounts using isolated workspaces. The legacy Gmail worker operates on separate prototype collections and does not serve account workspaces. Per-user Gmail authorization and exhaustive application discovery remain incomplete. The [post-PR #21 audit](spec-gap-audit.md) records the current gaps and changes. Program discovery now uses a shared daily budget and preserves explicit application instructions for review. The workspace supports account-scoped matching, saving and resumable checklists. Live services and public deployment have not been verified in this transition. Current verification must be reported from the actual test run for the active checkout.
 
 ## Historical prototype plan
 
