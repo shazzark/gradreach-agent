@@ -53,3 +53,64 @@ test('discovery scheduler visits isolated accounts and closes each workspace', a
   assert.deepEqual(heartbeat, ['account-a', 'account-b']);
   assert.deepEqual(closed, ['account-a', 'account-b']);
 });
+
+test('opportunity research requires opted-in regular scheduled completion and shares the selected country', async () => {
+  const { runDiscoverySchedulerCycle } = await import('../src/interfaces/discovery-scheduler.ts');
+  const { createEmptyApplicantProfile } = await import('../src/domain/applicant-profile.ts');
+  const { DEFAULT_DISCOVERY_SCHEDULE } = await import('../src/application/automatic-discovery.ts');
+  const { runOpportunityDiscovery } = await import('../src/application/opportunity-discovery.ts');
+  const profile = createEmptyApplicantProfile();
+  profile.applicant.target.countries = ['Japan'];
+  profile.applicant.target.researchInterests = ['Robotics'];
+  const counts = { searches: 1, results: 0, saved: 0, duplicates: 0, rejections: 0, fetchFailures: 0, inspected: 0, inspectionFailures: 0 };
+  const schedule = { ...DEFAULT_DISCOVERY_SCHEDULE, enabled: true, paused: false, researchOpportunities: false };
+  const seen = new Set<string>();
+  let calls = 0;
+  let budget = 2;
+  let trigger = '';
+  const repositories = {
+    profiles: { async get() { return profile; } },
+    schedulerHeartbeat: { async updateSchedulerHeartbeat() {} },
+    discoveryRuns: { async list() { return []; } },
+    discoverySchedule: {
+      async get() { return schedule; }, async acquireManualSearch() { return true; },
+      async releaseManualSearch() {}, async reserveSearch() { if (!budget) return false; budget--; return true; },
+    },
+    opportunityDiscoveryRuns: {
+      async claim(run: {id: string; trigger: string}) {
+        trigger = run.trigger;
+        if (seen.has(run.id)) return false;
+        seen.add(run.id);
+        return true;
+      },
+      async recordProgress() {}, async recordSource() {}, async finish() { return true; },
+    },
+    opportunities: {},
+  };
+  const cycle = () => runDiscoverySchedulerCycle({
+    async *listVerifiedUserIds() { yield 'fixture'; },
+    async connectUser() { return { repositories, close: async () => {} } as never; },
+    async discover() { return { state: 'completed', trigger: 'scheduled', runKind: 'country', id: 'slot',
+      scheduledFor: '2027-01-01', startedAt: '2027-01-01', country: 'Japan', counts }; },
+    async research(input) {
+      return runOpportunityDiscovery({ ...input, provider: { async search(query) {
+        assert.match(query, /Japan/);
+        calls++;
+        return [];
+      } } });
+    },
+  });
+  await cycle();
+  assert.equal(seen.size, 0);
+  schedule.researchOpportunities = true;
+  schedule.paused = true;
+  await cycle();
+  assert.equal(seen.size, 0);
+  schedule.paused = false;
+  assert.deepEqual(await cycle(), { processed: 1, failed: 0 });
+  assert.equal(trigger, 'scheduled');
+  assert.equal(calls, 2);
+  await cycle();
+  assert.equal(seen.size, 1);
+  assert.equal(calls, 2);
+});

@@ -68,6 +68,7 @@ export async function saveDiscoveryScheduleAction(form: FormData): Promise<never
         ...DEFAULT_DISCOVERY_SCHEDULE,
         mode: 'open-web',
         enabled: form.get('enabled') === 'on',
+        researchOpportunities: form.get('researchOpportunities') === 'on',
         paused: (await repositories.discoverySchedule.get())?.paused ?? DEFAULT_DISCOVERY_SCHEDULE.paused,
         frequency: text(form, 'frequency') as DiscoverySchedule['frequency'],
         dayOfWeek: day,

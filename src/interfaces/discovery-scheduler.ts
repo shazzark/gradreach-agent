@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { runOpportunityDiscovery } from '../application/opportunity-discovery.ts';
 import { createSearchProvider } from '../infrastructure/search-provider.ts';
 import '../infrastructure/local-env.ts';
 import { pathToFileURL } from 'node:url';
@@ -18,6 +20,7 @@ export interface DiscoverySchedulerDependencies {
   listVerifiedUserIds(): AsyncIterable<string>;
   connectUser(userId: string): Promise<UserStorage>;
   discover: typeof runAutomaticDiscovery;
+  research: typeof runOpportunityDiscovery;
 }
 
 async function* listVerifiedUserIds(): AsyncIterable<string> {
@@ -40,6 +43,7 @@ const dependencies: DiscoverySchedulerDependencies = {
   listVerifiedUserIds,
   connectUser: connectUserMongoStorage,
   discover: runAutomaticDiscovery,
+  research: runOpportunityDiscovery,
 };
 
 /** Execute one bounded user-by-user pass. A failed account never exposes details or stops others. */
@@ -59,7 +63,7 @@ export async function runDiscoverySchedulerCycle(
       const profile = await storage.repositories.profiles.get('primary');
       if (profile) {
         const hosts = Object.fromEntries(Object.entries(OFFICIAL_HOSTS_BY_REGION).map(([country, entries]) => [country, [...entries]]));
-        await deps.discover({
+        const completed = await deps.discover({
           repositories: {
             candidates: storage.repositories.candidates,
             profile: storage.repositories.profiles,
@@ -78,6 +82,22 @@ export async function runDiscoverySchedulerCycle(
           taskName: 'GradReach Discovery Worker',
           workerId: `GradReach Discovery Worker:${process.pid}`,
         });
+        // Only the worker that finished a regular country slot can start the companion run.
+        if (!shouldStop() && completed.state === 'completed' && 'id' in completed && completed.id &&
+            completed.trigger === 'scheduled' && completed.runKind === 'country' && completed.country) {
+          const repositories = storage.repositories;
+          const schedule = await repositories.discoverySchedule.get();
+          const country = completed.country;
+          if (schedule?.researchOpportunities === true && schedule.enabled && !schedule.paused && !schedule.sweepOnce &&
+              (!schedule.countries.length || schedule.countries.includes(country))) {
+            const current = await repositories.profiles.get('primary');
+            if (current?.applicant.target.countries.includes(country)) {
+              const requestId = createHash('sha256').update('scheduled:' + completed.id).digest('hex').slice(0, 36);
+              await deps.research({ repositories, profile: current, web: true, country, trigger: 'scheduled',
+                requestId, provider: createSearchProvider() });
+            }
+          }
+        }
       }
       processed += 1;
     } catch {

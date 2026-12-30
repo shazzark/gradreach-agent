@@ -1,3 +1,4 @@
+import { answerQuestion } from '../src/web/assistant.ts';
 import { runManualDiscovery } from '../src/application/automatic-discovery.ts';
 import { acceptDiscoveredProfessorLead } from '../src/application/discovery-lead-review.ts';
 import { OFFICIAL_HOSTS_BY_REGION } from '../src/config/official-host-allowlist.ts';
@@ -177,6 +178,14 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     assert.equal((await alice.candidates.get('same'))?.name, 'Synthetic Professor same');
     assert.equal(await bob.candidates.delete('same'), true);
     assert.equal((await alice.candidates.list()).length, 1);
+    const questionTime = new Date('2026-10-23T12:00:00Z');
+    await alice.opportunities.save({ ...sampleProgram, reviewStatus: 'approved',
+      sourceEvidence: { ...sampleProgram.sourceEvidence!, excerpt: 'Minimum GPA: 3.2/4.' } });
+    await bob.profiles.save('primary', profile);
+    assert.equal((await answerQuestion(alice, 'GPA?', sampleProgram.id, questionTime)).answers.length, 1);
+    assert.deepEqual((await answerQuestion(bob, 'GPA?', sampleProgram.id, questionTime)).answers, []);
+    assert.deepEqual((await answerQuestion(bob, 'GPA?', undefined, questionTime)).answers, []);
+    await bob.profiles.delete('primary');
     await alice.opportunities.save(sampleProgram);
     assert.equal(await bob.opportunities.findDuplicate(sampleProgram), undefined);
     const programId = sampleProgram.id;

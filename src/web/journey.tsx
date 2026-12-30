@@ -1,6 +1,7 @@
 'use client';
 
 import { ApplicationSteps } from './application-steps.tsx';
+import { AskGradReach } from './ask-gradreach.tsx';
 import Link from 'next/link';
 import { useOptimistic, useState, useTransition } from 'react';
 import { updateJourney } from './journey-actions.ts';
@@ -103,6 +104,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
       </div> : <p className={ui.pageDescription}>{view === 'saved' ? 'Compare your picks and start a checklist for each one you want to pursue.' :
         'Track your preparation here. Submit each application on the official site.'}</p>}
     </section>
+    {view === 'find' && <AskGradReach/>}
     {error && <p role="alert" className={ui.warning}>{error}</p>}
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(270px,1fr)]">
       <section className="min-w-0">

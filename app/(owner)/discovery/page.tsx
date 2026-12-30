@@ -14,7 +14,7 @@ import { ManualWebSearch } from '../../../src/web/manual-web-search.tsx';
 
 export const metadata: Metadata = { title: { absolute: 'GradReach | Research search' } };
 
-export default async function DiscoveryPage({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
+export default async function DiscoveryPage({ searchParams }: { searchParams: Promise<{ state?: string; settings?: string }> }) {
   const [{ schedule, configuredCountries, fields, researchInterests, runs, checks }, query] = await Promise.all([
     withOwnerData(getAutomaticDiscoverySettings), searchParams,
   ]);
@@ -80,7 +80,7 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
         </article>;
       }) : <p className="mt-3 text-sm text-muted">No pages have been checked yet.</p>}
     </details>
-    <details className={ui.panel} open={query.state === 'unavailable'}>
+    <details id="scheduled-research" className={ui.panel} open={query.settings === 'schedule' || query.state === 'unavailable'}>
       <summary className="cursor-pointer font-semibold">Scheduled searches <span className={ui.tag}>{schedule.enabled && !schedule.paused ? 'Enabled' : 'Paused or off'}</span></summary>
       <div className="mt-4 border-t border-line pt-4">
         <p className="mb-4 text-sm text-muted">Choose when to repeat your search. Automatic searches require an active discovery service.</p>
@@ -90,6 +90,10 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
           <label className={ui.formLabel}>Local time<input className={ui.input} type="time" name="time" defaultValue={schedule.time} required/></label>
           <label className={ui.formLabel}>Timezone<input className={ui.input} name="timeZone" defaultValue={schedule.timeZone || 'Africa/Lagos'} required/><span className="text-xs font-normal text-muted">Use an IANA timezone, for example Africa/Lagos.</span></label>
           <fieldset className={`${ui.fieldset} md:col-span-2`}><legend className="px-1 text-sm font-semibold">Configured countries</legend><div className="grid min-w-0 grid-cols-1 gap-x-5 sm:grid-cols-2 xl:grid-cols-3">{configuredCountries.map((country) => <label key={country} className={ui.checkRow}><input type="checkbox" name="countries" value={country} defaultChecked={schedule.countries.includes(country)}/><span className="break-words">{country}</span></label>)}</div>{configuredCountries.length === 0 ? <p className={ui.muted}>Add a target country to your profile.</p> : null}{schedule.countries.length === 0 ? <p className={ui.muted}>Leave all boxes unchecked to rotate through your profile countries in order.</p> : null}</fieldset>
+          <label className="flex items-start gap-2 text-sm md:col-span-2">
+            <input type="checkbox" name="researchOpportunities" defaultChecked={schedule.researchOpportunities === true}/>
+            <span><strong>Also look for programs and funding</strong><br/>After a successful scheduled professor search, use up to three more Gemini searches for that country. New pages go to Programs for your review.</span>
+          </label>
           <label className="flex items-center gap-2 text-sm font-semibold md:col-span-2"><input type="checkbox" name="enabled" defaultChecked={schedule.enabled}/> Enable scheduled discovery</label>
           <div className="flex flex-wrap items-center gap-2 md:col-span-2"><button className={ui.primaryButton} type="submit">Save schedule</button><span className="text-xs text-muted">All searches share a daily limit of {MAX_DAILY_SEARCHES}.</span></div>
         </form>

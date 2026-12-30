@@ -31,7 +31,7 @@ export interface OpportunitySourceRun {
 export interface OpportunityDiscoveryRun extends SearchNotices {
   system: 'opportunity';
   id: string;
-  trigger: 'manual';
+  trigger: 'manual' | 'scheduled';
   startedAt: string;
   completedAt?: string;
   countries: string[];
@@ -53,7 +53,7 @@ const STOP_VALUES: readonly OpportunityStopReason[] = [
 
 /** Rebuilds a run from fixed enums, bounded names, and nonnegative counters before persistence. */
 export function sanitizeOpportunityDiscoveryRun(value: OpportunityDiscoveryRun): OpportunityDiscoveryRun {
-  if (value.system !== 'opportunity' || value.trigger !== 'manual' || !/^[A-Za-z0-9_-]{1,100}$/.test(value.id) ||
+  if (value.system !== 'opportunity' || (value.trigger !== 'manual' && value.trigger !== 'scheduled') || !/^[A-Za-z0-9_-]{1,100}$/.test(value.id) ||
       !Number.isFinite(Date.parse(value.startedAt)) || (value.completedAt !== undefined && !Number.isFinite(Date.parse(value.completedAt))) ||
       !['running', 'completed', 'partial', 'failed'].includes(value.state)) throw new Error('Invalid opportunity discovery run');
   const countKeys = ['searches', 'results', 'pagesFetched', 'interestMatches', 'saved', 'duplicates', 'rejected', 'failures'] as const;
@@ -78,7 +78,7 @@ export function sanitizeOpportunityDiscoveryRun(value: OpportunityDiscoveryRun):
   });
   const stopReasons = [...new Set(value.stopReasons.filter((reason) => STOP_VALUES.includes(reason)))].slice(0, 12);
   return {
-    system: 'opportunity', id: value.id, trigger: 'manual', startedAt: value.startedAt,
+    system: 'opportunity', id: value.id, trigger: value.trigger, startedAt: value.startedAt,
     ...(value.completedAt ? { completedAt: value.completedAt } : {}), countries, state: value.state,
     ...(value.searchNotices ? { searchNotices: safeNotices(value.searchNotices) } : {}),
     ...(Array.isArray(value.savedOpportunityIds) ? {
