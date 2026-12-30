@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createEmptyApplicantProfile } from '../src/domain/applicant-profile.ts';
-import { matchItem } from '../src/web/journey-model.ts';
+import { readFile } from 'node:fs/promises';
+import { applicationHandoff, matchItem, tasks } from '../src/web/journey-model.ts';
 
 const record = {
   id: 'msc', name: 'MSc Robotics', country: 'Canada', institution: 'Example University', intake: '',
@@ -35,4 +36,52 @@ test('application instructions preserve source dates and review state, unsafe UR
   });
   assert.equal(matchItem({ ...program, applicationInstructions: { ...instructions,
     evidence: { ...instructions.evidence, sourceUrl: 'javascript:void(0)' } } }, profile).instructions, null);
+});
+
+test('completed checklists point to the sourced application instructions without claiming submission', () => {
+  const profile = createEmptyApplicantProfile();
+  const item = matchItem({ ...record, applicationInstructions: {
+    summary: 'Check application requirements.',
+    evidence: { ...record.sourceEvidence, sourceUrl: 'https://example.edu/apply?tracking=private' },
+  } }, profile);
+  const entry = { started: true, done: tasks.map(([key]) => key) };
+  const today = '2027-01-10';
+  const result = applicationHandoff(item, entry, today);
+  assert.equal(result?.href, 'https://example.edu/apply');
+  assert.match(result?.detail ?? '', /Confirm the deadline/);
+  assert.equal(applicationHandoff({ ...item, instructions: null }, entry, today)?.href, item.source);
+  assert.equal(applicationHandoff({ ...item, instructions: null, source: '' }, entry, today)?.href, '/programs');
+  assert.match(applicationHandoff({ ...item, date: '2026-11-20' }, entry, today)?.title ?? '', /next intake/);
+  assert.equal(applicationHandoff(item, { ...entry, done: ['deadline'] }, today), null);
+  assert.equal(applicationHandoff(item, { ...entry, started: false }, today), null);
+  assert.equal(applicationHandoff({ ...item, rejected: true }, entry, today), null);
+});
+
+test('workspace separates fresh profile-based web search from local filters and links professor discovery', async () => {
+  const source = await readFile(new URL('../src/web/journey.tsx', import.meta.url), 'utf8');
+  const form = source.match(/<form [^>]*action=\{discoverOpportunitiesAction\}[^>]*>[\s\S]*?<\/form>/)?.[0] ?? '';
+  assert.match(form, /name="requestId"/);
+  assert.match(form, /name="country"/);
+  assert.match(form, /<OpportunitySearchButton>Search the web with Gemini/);
+  assert.doesNotMatch(form, /value=\{query\}|type="search"/);
+  assert.match(source, /Filter existing opportunities/);
+  assert.match(source, /href="\/discovery">Search for professors/);
+  assert.match(source, /href=\{ready.href\}/);
+  assert.match(source, /href=\{handoff.href\}/);
+});
+
+test('unverified web sources lead to independent verification even after a checklist is complete', () => {
+  const profile = createEmptyApplicantProfile();
+  const item = matchItem({
+    ...record, sourceEvidence: { ...record.sourceEvidence, uncertainty: 'Unverified web source. Confirm independently.' },
+    applicationInstructions: { summary: 'Apply here.', evidence: { ...record.sourceEvidence, sourceUrl: 'https://example.edu/apply' } },
+  }, profile);
+  assert.equal(item.unverified, true);
+  assert.equal(item.instructions, null);
+  assert.equal(item.reviewed, false);
+  const handoff = applicationHandoff(item, { started: true, done: tasks.map(([key]) => key) }, '2027-01-10');
+  assert.equal(handoff?.title, 'Verify with the institution');
+  assert.equal(handoff?.label, 'Check source');
+  assert.equal(handoff?.href, item.source);
+  assert.doesNotMatch(handoff?.detail ?? '', /submit|apply/i);
 });

@@ -19,7 +19,8 @@ export function matchItem(program: ProgramRecord, profile: ApplicantProfile) {
   const country = target.countries.some(value => value.toLowerCase() === program.country.toLowerCase());
   const field = program.field?.trim().toLowerCase();
   const fieldMatch = field && target.fields.some(value => value.toLowerCase().includes(field) || field.includes(value.toLowerCase()));
-  const instructions = program.applicationInstructions;
+  const unverified = program.sourceEvidence?.uncertainty?.startsWith('Unverified web source.') ?? false;
+  const instructions = unverified ? undefined : program.applicationInstructions;
   const applicationSource = safeOfficialSourceUrl(instructions?.evidence.sourceUrl);
   const deadline = program.deadline;
   const deadlineSource = safeOfficialSourceUrl(deadline?.evidence.sourceUrl);
@@ -28,14 +29,16 @@ export function matchItem(program: ProgramRecord, profile: ApplicantProfile) {
     field: program.field ?? '', kind: program.type ?? program.kind ?? 'msc_program',
     funding: Boolean(program.fundingDetails || program.fundingRoutes?.length),
     date: deadlineSource && deadline ? deadline.date : '',
-    reviewed: deadline?.evidence.verification === 'reviewed' && !deadline.evidence.uncertainty.trim(),
+    unverified,
+    reviewed: !unverified && deadline?.evidence.verification === 'reviewed' && !deadline.evidence.uncertainty.trim(),
     source: safeOfficialSourceUrl(program.sourceEvidence?.sourceUrl) ?? '',
     deadlineSource: deadlineSource ?? '', interests,
     instructions: instructions && applicationSource ? {
       text: instructions.summary, url: applicationSource, checked: instructions.evidence.checkedAt.slice(0, 10),
       reviewed: instructions.evidence.verification === 'reviewed' && !instructions.evidence.uncertainty.trim(),
     } : null,
-    reason: fit.outcome === 'not_a_fit' ? 'Outside your preferred field or countries.'
+    reason: unverified ? (interests.length ? 'This page mentions ' + interests.join(', ') + '. Eligibility is unverified.' : 'GradReach could not verify this opportunity.')
+      : fit.outcome === 'not_a_fit' ? 'Outside your preferred field or countries.'
       : interests.length ? 'The source mentions your interest in ' + interests.join(', ') + '. Check eligibility separately.'
       : fieldMatch ? 'Matches your preferred field. Check the entry requirements.'
       : country ? 'In one of your preferred countries. Check the entry requirements.'
@@ -55,4 +58,26 @@ export async function loadMatchFeed(repositories: Pick<GradReachRepositories, 'p
   const { fields, countries, researchInterests } = profile.applicant.target;
   return { items: programs.map(program => matchItem(program, profile)), progress,
     setup: isApplicantProfileIncomplete(saved), fields, countries, interests: researchInterests };
+}
+
+/** Completing preparation never records a submission or implies that a portal is open. */
+export function applicationHandoff(item: Match, entry: { started: boolean; done: string[] } | undefined, today: string) {
+  if (item.rejected || !entry?.started || !tasks.every(([key]) => entry.done.includes(key))) return null;
+  if (item.unverified) return {
+    title: 'Verify with the institution', href: item.source || '/programs', label: 'Check source',
+    detail: 'Confirm this opportunity independently with the institution. Do not send documents or payments through an unverified page.',
+  };
+  const url = item.instructions?.url || item.source;
+  if (!url) return {
+    title: 'Find the official application page', href: '/programs', label: 'Review program sources',
+    detail: 'No application link is on file. Check the source before sharing documents.',
+  };
+  const past = item.date && item.date.slice(0, 10) < today;
+  return {
+    title: past ? 'Check the next intake' : 'Continue on the official site',
+    href: url,
+    label: past ? 'Check current dates ↗' : 'Open official site ↗',
+    detail: past ? 'The recorded deadline has passed. Check whether a new intake is open.'
+      : 'Confirm the deadline and follow the provider’s instructions to submit your application.',
+  };
 }

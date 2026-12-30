@@ -6,15 +6,8 @@ import { updateJourney } from './journey-actions.ts';
 import { ui } from './ui-classes.ts';
 
 import { discoverOpportunitiesAction } from '../../app/actions.ts';
-import { labels, tasks, type Match } from './journey-model.ts';
-import { useFormStatus } from 'react-dom';
-
-function DiscoverButton() {
-  const { pending } = useFormStatus();
-  return <button type="submit" disabled={pending} className={ui.primaryButton}>
-    {pending ? 'Searching official sources…' : 'Search official sources'}
-  </button>;
-}
+import { applicationHandoff, labels, tasks, type Match } from './journey-model.ts';
+import { OpportunitySearchButton } from './live-updates.tsx';
 
 type Props = {
   selected: string; requestId: string; interests: string[]; configured: boolean; items: Match[]; progress: { id: string; saved: boolean; started: boolean; done: string[] }[];
@@ -48,9 +41,11 @@ export function Journey({ selected, requestId, interests, configured, items, pro
   const records = new Map(optimistic.map(p => [p.id, p]));
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const filtered = Boolean(focus || words.length || country || degree || funding || dated);
-  const rows = items.filter(item => {
+  const available = items.filter(item => {
     const entry = records.get(item.id);
-    if (view === 'saved' ? !entry?.saved : view === 'applications' ? !entry?.started : item.rejected) return false;
+    return view === 'saved' ? entry?.saved : view === 'applications' ? entry?.started : !item.rejected;
+  });
+  const rows = available.filter(item => {
     if (focus && item.id !== focus) return false;
     if (degree && item.kind !== 'msc_program') return false;
     if (funding && !item.funding && item.kind !== 'scholarship') return false;
@@ -60,66 +55,75 @@ export function Journey({ selected, requestId, interests, configured, items, pro
     return words.every(word => text.includes(word));
   }).sort((a,b) => (view === 'find' ? a.rank - b.rank : 0) ||
     (a.date || 'z').localeCompare(b.date || 'z'));
-  const active = rows.find(item => {
-    const entry = records.get(item.id);
-    return !item.rejected && entry?.started && tasks.some(([key]) => !entry.done.includes(key));
-  }) ?? rows.find(item => !item.rejected && !records.get(item.id)?.started);
+  const completed = rows.find(item => applicationHandoff(item, records.get(item.id), today));
+  const active = completed ?? rows.find(item => !item.rejected && records.get(item.id)?.started)
+    ?? rows.find(item => !item.rejected);
   const next = active && records.get(active.id);
-  const action = next?.started ? tasks.find(([key]) => !next.done.includes(key))?.[1] : 'Start a checklist';
-  const chip = 'rounded-full border border-line px-4 py-2 text-sm font-semibold bg-white hover:border-green aria-pressed:bg-green-dark aria-pressed:text-white';
+  const handoff = active && applicationHandoff(active, next, today);
+  const action = next?.started ? tasks.find(([key]) => !next.done.includes(key))?.[1] :
+    next?.done.length ? 'Resume your checklist' : 'Start a checklist';
+  const needsTargets = !countries.length || !interests.length;
+  const chip = 'min-w-0 max-w-full break-words rounded-full border border-line px-4 py-2 text-sm font-semibold bg-white hover:border-green aria-pressed:bg-green-dark aria-pressed:text-white';
   const clear = () => { setFocus(''); setQuery(''); setDegree(false); setFunding(false); setCountry(''); setDated(false); };
   return <main className="mx-auto max-w-6xl py-8 sm:py-12">
-    <section className="mb-8">
-      <p className={ui.privateLabel}>{view === 'find' ? 'Explore' : view === 'saved' ? 'Your shortlist' : 'Application planner'}</p>
-      <h1 className="mb-3 mt-2 font-display text-3xl font-bold tracking-tight sm:text-5xl">
-        {view === 'find' ? 'What are you aiming for?' : view === 'saved' ? 'Saved opportunities' : 'Your applications'}
+    <section id="find-online" className="mb-7 scroll-mt-36">
+      <p className={ui.eyebrow}>{view === 'find' ? 'Find matches' : view === 'saved' ? 'Your shortlist' : 'Application planner'}</p>
+      <h1 className="mb-3 mt-2 font-display text-3xl font-bold tracking-tight sm:text-4xl">
+        {view === 'find' ? 'Find MSc programs and funding' : view === 'saved' ? 'Saved opportunities' : 'Your applications'}
       </h1>
-      <p className={ui.pageDescription + ' mb-6'}>{view === 'find' ? 'Filter your existing opportunities by subject, university or country.' :
-        view === 'saved' ? 'Compare your picks and start a checklist for each one you want to pursue.' :
-        'Track what you’ve checked. Submit each application on the official site.'}</p>
-      {focus && <button className={ui.secondaryButton} onClick={clear}>Show all opportunities</button>}
-      <form role="search" onSubmit={e => { e.preventDefault(); document.getElementById('matches')?.focus(); }}
-        className="flex gap-2 rounded-2xl border border-line bg-white p-2 shadow-soft focus-within:border-green">
-        <input type="search" aria-label="Search your opportunities" placeholder={view === 'find' ? 'Try MSc biology Canada' : view === 'saved' ? 'Search saved items' : 'Search applications'}
-          className="min-w-0 flex-1 px-3 outline-none" value={query} onChange={e => setQuery(e.target.value)}/>
-        <button className={ui.primaryButton}>{view === 'find' ? 'Filter matches' : 'Search'}</button>
-      </form>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <button className={chip} aria-pressed={degree} onClick={() => setDegree(!degree)}>MSc</button>
-        {fields.slice(0,2).map(field => <button key={field} className={chip} aria-pressed={query === field}
-          onClick={() => setQuery(query === field ? '' : field)}>{field}</button>)}
-        <button className={chip} aria-pressed={funding} onClick={() => setFunding(!funding)}>Funding options</button>
-        <select aria-label="Country" className={chip} value={country} onChange={e => setCountry(e.target.value)}>
-          <option value="">All countries</option>
-          {[...new Set([...countries,...items.map(i => i.country)])].filter(Boolean).map(c => <option key={c}>{c}</option>)}
-        </select>
-        {filtered && <button className="px-2 text-sm text-green underline" onClick={clear}>Clear filters</button>}
-      </div>
-      <details className="mt-3 text-sm text-muted"><summary className="cursor-pointer">More filters</summary>
-        <label><input type="checkbox" checked={dated} onChange={e => setDated(e.target.checked)}/> Only upcoming deadlines</label>
-      </details>
-      {view === 'find' && <details className="mt-5 rounded-xl border border-line bg-white p-4" open={!items.length}>
-        <summary className="cursor-pointer font-semibold text-green-dark">Find new programs and funding online</summary>
-        {!countries.length || !interests.length
-          ? <Link href="/profile" className={ui.secondaryButton}>Add countries and research interests</Link>
-          : !configured ? <p className={ui.note}>Web search is unavailable. You can still import reviewed records in Programs.</p>
-          : <form className="mt-4 grid gap-3" action={discoverOpportunitiesAction}>
-            <p className={ui.note}>Search university, scholarship and graduate scheme pages using your saved interests in {interests.join(', ')}. This uses your daily search budget. Results appear in Programs for review.</p>
+      {view === 'find' ? <div className={ui.panel + ' mt-5'}>
+        <div className={ui.cardTopline}>
+          <h2 className="font-display text-lg font-semibold">New web search</h2>
+          <Link href="/profile#profile-2" className="text-sm font-semibold text-green underline">Edit study goals</Link>
+        </div>
+        {needsTargets ? <div className="my-4">
+          <p className="mb-3 text-muted">Add your target countries and research interests to personalize your search.</p>
+          <Link href="/profile#profile-2" className={ui.primaryButton}>Set search preferences</Link>
+        </div> : <>
+          <p className="my-3 break-words text-sm text-muted">Research interests from your profile · <strong className="text-ink">{interests.join(', ')}</strong></p>
+          {configured ? <form className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]" action={discoverOpportunitiesAction}>
             <input name="requestId" type="hidden" value={requestId}/>
-            <label className={ui.formLabel}>Search country<select name="country" className={ui.input} required>
-              {countries.map(value => <option key={value}>{value}</option>)}
-            </select></label>
-            <DiscoverButton/>
-          </form>}
-      </details>}
+            <label className={ui.formLabel}>Where do you want to study?
+              <select name="country" className={ui.input}>
+                {countries.map(value => <option key={value}>{value}</option>)}
+                {countries.length > 1 && <option value="">First {Math.min(countries.length, 5)} profile countries</option>}
+              </select>
+            </label>
+            <OpportunitySearchButton>Search the web with Gemini</OpportunitySearchButton>
+            <p className="text-sm text-muted sm:col-span-2">Each new search uses your daily search budget. Review programs, scholarships and graduate schemes in <Link href="/programs" className="font-semibold text-green underline">Programs and funding</Link>.</p>
+          </form> : <p className={ui.note}>Web search is unavailable. <Link href="/programs" className="underline">Browse or import a program</Link>.</p>}
+        </>}
+        <div className="mt-4 border-t border-line pt-4 text-sm">
+          Looking for a supervisor? <Link className="font-semibold text-green underline" href="/discovery">Search for professors →</Link>
+        </div>
+      </div> : <p className={ui.pageDescription}>{view === 'saved' ? 'Compare your picks and start a checklist for each one you want to pursue.' :
+        'Track your preparation here. Submit each application on the official site.'}</p>}
     </section>
     {error && <p role="alert" className={ui.warning}>{error}</p>}
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(270px,1fr)]">
       <section className="min-w-0">
         <div className={ui.cardTopline}>
-          <h2 id="matches" tabIndex={-1} className="text-xl font-bold">{view === 'find' ? 'Your match feed' : view === 'saved' ? 'Compare opportunities' : 'Your checklists'}</h2>
-          <Link href="/programs" className="text-sm font-semibold text-green underline">Explore programs →</Link>
+          <h2 id="matches" tabIndex={-1} className="scroll-mt-36 text-xl font-bold">{view === 'find' ? 'Your match feed' : view === 'saved' ? 'Compare opportunities' : 'Your checklists'}</h2>
+          <Link href="/programs" className="text-sm font-semibold text-green underline">Review programs →</Link>
         </div>
+        {available.length > 0 && <div className="my-4">
+          <label className={ui.formLabel}>Filter existing opportunities
+            <input type="search" placeholder="Subject, institution or country" className={ui.input}
+              value={query} onChange={e => setQuery(e.target.value)}/>
+          </label>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button className={chip} aria-pressed={degree} onClick={() => setDegree(!degree)}>MSc</button>
+            {fields.slice(0,2).map(field => <button key={field} className={chip} aria-pressed={query === field}
+              onClick={() => setQuery(query === field ? '' : field)}>{field}</button>)}
+            <button className={chip} aria-pressed={funding} onClick={() => setFunding(!funding)}>Funding options</button>
+            <select aria-label="Filter by country" className={chip} value={country} onChange={e => setCountry(e.target.value)}>
+              <option value="">All countries</option>
+              {[...new Set([...countries,...items.map(i => i.country)])].filter(Boolean).map(c => <option key={c}>{c}</option>)}
+            </select>
+            <button className={chip} aria-pressed={dated} onClick={() => setDated(!dated)}>Upcoming deadlines</button>
+            {filtered && <button className="px-2 text-sm text-green underline" onClick={clear}>{focus ? 'Show all opportunities' : 'Clear filters'}</button>}
+          </div>
+        </div>}
         <p className="mb-5 mt-1 text-sm text-muted" aria-live="polite">{rows.length} {rows.length === 1 ? 'opportunity' : 'opportunities'}{filtered ? ' matching your filters' : ''}</p>
         {!rows.length && <div className={ui.panel}>
           <h3 className={ui.sectionTitle}>{filtered ? 'No matches for these filters' : view === 'find' ? 'Find your first opportunity' : view === 'saved' ? 'Save a match to revisit it here' : 'Start a checklist from a match'}</h3>
@@ -130,11 +134,23 @@ export function Journey({ selected, requestId, interests, configured, items, pro
         </div>}
         <div className={ui.list}>{rows.map(item => {
           const entry = records.get(item.id);
-          return <article key={item.id} id={'match-' + item.id} className={ui.panel + ' scroll-mt-20 break-words'}>
+          const ready = applicationHandoff(item, entry, today);
+          const source = item.source || item.instructions?.url;
+          const institution = item.institution.trim();
+          const unknown = !institution || /^(?:unknown|institution not established|institution unknown)$/i.test(institution);
+          return <article key={item.id} id={'match-' + item.id} className={ui.panel + ' scroll-mt-36 break-words'}>
             <div className={ui.cardTopline}><span className={ui.privateLabel}>{labels[item.kind]} · {item.country}</span>
-              <span className={ui.status}>{item.date ? (item.date.slice(0,10) < today ? 'Passed · ' : item.reviewed ? 'Due · ' : 'Check date · ') + item.date.slice(0,10) : 'Deadline unknown'}</span></div>
+              {item.unverified ? <span className={ui.status}>Verify deadline</span> : item.date ? <span className={ui.status}>{(item.date.slice(0,10) < today ? 'Passed · ' : item.reviewed ? 'Due · ' : 'Check date · ') + item.date.slice(0,10)}</span>
+                : <a className={ui.status + ' underline'} href={source || '/programs'}>Check deadline {source ? '↗' : '→'}</a>}</div>
             <h3 className="mb-1 mt-4 text-xl font-bold leading-tight">{item.name}</h3>
-            <p className="text-sm text-muted">{item.institution}</p>
+            <p className="text-sm text-muted">{unknown ? 'Confirm the institution' : institution}
+              {source && !item.unverified && <> · <a className="text-green underline" href={source}>{new URL(source).hostname} ↗</a></>}
+            </p>
+            {item.unverified && <div className={ui.warning + ' mt-3'}>
+              <strong>Unverified web source</strong>
+              <p>Verify the dates and requirements directly with the institution before sharing any information.</p>
+              {source && <a className="font-semibold underline" href={source} rel="noreferrer">Check source</a>}
+            </div>}
             <p className="my-4 border-l-2 border-green pl-3 text-sm">{item.rejected ? 'Rejected during review.' : item.reason}</p>
             {item.instructions && <details className="my-3 text-sm">
               <summary className="cursor-pointer font-semibold text-green-dark">How to apply</summary>
@@ -148,6 +164,11 @@ export function Journey({ selected, requestId, interests, configured, items, pro
                 <input className="mt-1 accent-green" type="checkbox" checked={entry.done.includes(key)}
                   onChange={e => change(item.id,e.target.checked ? 'check' : 'uncheck',key)}/>{label}</label>)}
             </fieldset>}
+            {ready && <div className={ui.note + ' mt-3'}>
+              <strong>Checklist complete. GradReach hasn’t submitted an application.</strong>
+              <p className="my-2">{ready.detail}</p>
+              <a href={ready.href} rel="noreferrer" className={ui.primaryButton}>{ready.label}</a>
+            </div>}
             <div className={ui.actions}>
               {entry?.started && view === 'saved' && <Link href={'/workspace?view=applications#match-' + encodeURIComponent(item.id)} className={ui.primaryButton}>Open application</Link>}
               {!item.rejected && !entry?.started && <button disabled={pending} onClick={() => change(item.id,'start')} className={ui.primaryButton}>{entry?.done.length ? 'Resume checklist' : 'Start checklist'}</button>}
@@ -155,18 +176,26 @@ export function Journey({ selected, requestId, interests, configured, items, pro
                 onClick={() => change(item.id, 'pause')}>Pause checklist</button>}
               {(!item.rejected || entry?.saved) && <button disabled={pending} aria-pressed={!!entry?.saved} className={ui.secondaryButton}
                 onClick={() => change(item.id,entry?.saved ? 'unsave' : 'save')}>{entry?.saved ? 'Unsave' : 'Save'}</button>}
-              {item.source && <a className="text-sm text-green underline" href={item.source}>Official page ↗</a>}
-              {item.deadlineSource && item.deadlineSource !== item.source && <a className="text-sm text-green underline" href={item.deadlineSource}>Deadline source ↗</a>}
+              {!item.unverified && item.deadlineSource && item.deadlineSource !== item.source && <a className="text-sm text-green underline" href={item.deadlineSource}>Deadline source ↗</a>}
             </div>
           </article>;
         })}</div>
       </section>
       <aside className="rounded-2xl bg-green-dark p-6 text-white lg:sticky lg:top-24">
         <h2 className="text-sm font-semibold text-emerald-200">Next best step</h2>
-        <p className="my-4 text-2xl font-bold leading-tight">{setup ? 'Complete your applicant profile' : active ? action : 'Explore more opportunities'}</p>
-        {active && !setup && <p className="mb-5 text-sm text-emerald-50">{active.name}</p>}
-        <Link className="inline-block rounded-xl bg-white px-4 py-3 font-semibold text-green-dark" href={setup ? '/profile' : active ? '#match-' + active.id : '/programs'}>
-          {setup ? 'Edit profile' : active ? 'Go to match' : 'Browse programs'} →</Link>
+        <p className="my-4 break-words text-2xl font-bold leading-tight">{handoff?.title ?? (active ? action : filtered ? 'Try a different filter' :
+          needsTargets ? 'Add your study goals' : 'Find new matches')}</p>
+        {active && <p className="mb-4 break-words text-sm text-emerald-50">{active.name}</p>}
+        {handoff && <p className="mb-4 text-sm">{handoff.detail}</p>}
+        {filtered && !active ? <button className={ui.secondaryButton} onClick={clear}>Clear filters</button> :
+          handoff ? <a className={ui.secondaryButton} href={handoff.href} rel="noreferrer">{handoff.label}</a> :
+          active && !next?.started ? <button className={ui.secondaryButton} disabled={pending}
+            onClick={() => change(active.id, 'start')}>{action}</button> :
+          active ? <a className={ui.secondaryButton} href={'#match-' + encodeURIComponent(active.id)}>Open checklist</a> :
+          needsTargets ? <Link href="/profile#profile-2" className={ui.secondaryButton}>Edit profile</Link> :
+          view !== 'find' ? <Link href="/workspace" className={ui.secondaryButton}>Find matches</Link> :
+          configured ? <a href="#find-online" className={ui.secondaryButton}>Go to web search</a> :
+          <Link href="/programs" className={ui.secondaryButton}>Browse programs</Link>}
       </aside>
     </div>
   </main>;
