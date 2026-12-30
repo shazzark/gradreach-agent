@@ -10,7 +10,18 @@ interface GroundingChunk {
   web?: { uri?: unknown; title?: unknown; snippet?: unknown };
 }
 
-async function readChunks(response: Response): Promise<GroundingChunk[]> {
+type GeminiIssue = 'limited' | 'billing' | 'quota' | 'key';
+
+export class GeminiSearchError extends SanitizedIntegrationError {
+  readonly issue: GeminiIssue;
+
+  constructor(statusCode: number, issue: GeminiIssue) {
+    super(failureForHttpStatus(statusCode).failure.kind, { statusCode, responseReceived: true });
+    this.issue = issue;
+  }
+}
+
+async function readBoundedBody(response: Response, limit: number): Promise<string> {
   const reader = response.body?.getReader();
   if (!reader) throw new SanitizedIntegrationError('invalid_content');
   const decoder = new TextDecoder();
@@ -20,14 +31,53 @@ async function readChunks(response: Response): Promise<GroundingChunk[]> {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > maxBytes) {
+    if (size > limit) {
       await reader.cancel();
       throw new SanitizedIntegrationError('invalid_content');
     }
     body += decoder.decode(value, { stream: true });
   }
+  return body + decoder.decode();
+}
+
+// Only structured Google RPC codes can refine the status. Never retain provider
+// messages, metadata, links, project identifiers, or quota violation details.
+async function searchFailure(response: Response): Promise<SanitizedIntegrationError> {
+  const generic = failureForHttpStatus(response.status);
   try {
-    const candidate = JSON.parse(body + decoder.decode())?.candidates?.[0];
+    const details = JSON.parse(await readBoundedBody(response, 16 * 1024))?.error?.details;
+    if (!Array.isArray(details)) return generic;
+    for (const detail of details) {
+      const type = detail?.['@type'];
+      if (type === 'type.googleapis.com/google.rpc.QuotaFailure') return new GeminiSearchError(response.status, 'quota');
+      if (type !== undefined && type !== 'type.googleapis.com/google.rpc.ErrorInfo') continue;
+      switch (detail?.reason) {
+        case 'BILLING_DISABLED':
+        case 'BILLING_REQUIRED':
+        case 'BILLING_NOT_ENABLED':
+          return new GeminiSearchError(response.status, 'billing');
+        case 'RATE_LIMIT_EXCEEDED': return new GeminiSearchError(response.status, 'limited');
+        case 'QUOTA_EXCEEDED':
+          return new GeminiSearchError(response.status, 'quota');
+        case 'API_KEY_INVALID':
+        case 'API_KEY_EXPIRED':
+        case 'API_KEY_REVOKED':
+        case 'API_KEY_SERVICE_BLOCKED':
+        case 'API_KEY_IP_ADDRESS_BLOCKED':
+        case 'API_KEY_HTTP_REFERRER_BLOCKED':
+        case 'API_KEY_ANDROID_APP_BLOCKED':
+        case 'API_KEY_IOS_APP_BLOCKED':
+          return new GeminiSearchError(response.status, 'key');
+      }
+    }
+  } catch { /* Preserve HTTP status even for unreadable or oversized errors. */ }
+  return generic;
+}
+
+async function readChunks(response: Response): Promise<GroundingChunk[]> {
+  const body = await readBoundedBody(response, maxBytes);
+  try {
+    const candidate = JSON.parse(body)?.candidates?.[0];
     if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) throw new Error();
     const chunks = candidate.groundingMetadata?.groundingChunks;
     if (chunks === undefined && candidate.finishReason === 'STOP') return [];
@@ -58,7 +108,7 @@ export class GeminiSearchProvider implements SearchProvider {
   }
 
   async search(query: string, options: SearchOptions = {}): Promise<SearchResult[]> {
-    if (!this.apiKey?.trim() || !/^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,99}$/.test(this.model)) {
+    if (!this.apiKey?.trim() || !/^gemini-[a-z0-9.-]{1,93}$/.test(this.model)) {
       throw new SanitizedIntegrationError('missing_configuration');
     }
     const count = options.count ?? 10;
@@ -77,10 +127,7 @@ export class GeminiSearchProvider implements SearchProvider {
           generationConfig: { maxOutputTokens: 1024 },
         }),
       });
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw failureForHttpStatus(response.status);
-      }
+      if (!response.ok) throw await searchFailure(response);
       const results: SearchResult[] = [];
       const seen = new Set<string>();
       for (const [index, chunk] of (await readChunks(response)).entries()) {
@@ -107,7 +154,7 @@ export class GeminiSearchProvider implements SearchProvider {
     if (!url.pathname.startsWith('/grounding-api-redirect/')) return;
     const response = await this.fetchImpl(url, { redirect: 'manual', credentials: 'omit', signal });
     await response.body?.cancel();
-    if (response.status >= 400) throw failureForHttpStatus(response.status);
+    if (response.status >= 400) return;
     if (![301, 302, 303, 307, 308].includes(response.status)) return;
     const target = httpsUrl(response.headers.get('location'));
     return target?.hostname === redirectHost ? undefined : target;

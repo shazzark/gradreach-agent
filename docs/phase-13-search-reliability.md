@@ -1,5 +1,7 @@
 # Phase 13 · Search reliability
 
+[Phase 14](phase-14-live-discovery.md) supersedes earlier website provider and startup instructions. Web search uses Gemini only. The live provider and hosted rollout remain unverified.
+
 The [roadmap](realtime-and-ai-roadmap.md) starts with a measurable search baseline. Live updates in Phase 14 should reflect records an applicant can recover after reconnecting. A green fixture run cannot establish current Brave yield, production availability or eligibility.
 
 ## What changed

@@ -1,3 +1,4 @@
+import { recordNotice, type SearchNotice } from '../domain/search-notices.ts';
 import { DEFAULT_DISCOVERY_SCHEDULE, MAX_DAILY_SEARCHES, searchesUsedOnDay, type DiscoveryRun, type DiscoverySchedule } from './automatic-discovery.ts';
 import { getLocalDateKey } from '../domain/outreach-queue.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -6,7 +7,8 @@ import type { OfficialEvidence, ProgramRecord } from '../domain/program-assessme
 import { assessOpportunityFit, parseProgramRecord } from '../domain/program-assessment.ts';
 import { matchingResearchInterests } from '../domain/research-interest-match.ts';
 import { opportunityTypeForSource, officialOpportunitySources } from '../config/official-opportunity-hosts.ts';
-import { fetchOfficialPage, extractOfficialPageExcerpt } from './research-discovery.ts';
+import { isSafeOpenWebUrl } from './open-web-safety.ts';
+import { fetchOfficialPage, openWebEvidenceHtml, extractOfficialPageExcerpt } from './research-discovery.ts';
 import { safeFailureRecord } from '../infrastructure/sanitized-failure.ts';
 import type { SearchProvider } from '../infrastructure/brave-search-provider.ts';
 import { OPPORTUNITY_DISCOVERY_LIMITS, type OpportunityDiscoveryRun, type OpportunitySearchSource, type OpportunitySourceRun, type OpportunityStopReason } from '../domain/opportunity-discovery.ts';
@@ -56,6 +58,17 @@ function countryIsOnOfficialPage(excerpt: string, country: string): boolean {
   const candidates = COUNTRY_ALIASES[country] ?? [country];
   const text = excerpt.toLocaleLowerCase('en');
   return candidates.some((candidate) => text.includes(candidate.toLocaleLowerCase('en')));
+}
+
+// Source constraints are applied to fetched evidence, never to the Gemini query.
+function webQuery(source: OpportunitySearchSource, country: string, interests: string[], fields: string[]) {
+  const goal = {
+    university: 'university MSc programs and admissions',
+    scholarship: 'masters scholarships and postgraduate funding',
+    company: 'graduate training programmes for recent graduates',
+  }[source];
+  const topics = [...new Set([...interests, ...fields])].join(', ').replace(/\bsite:\S*/gi, '');
+  return ('Find official ' + goal + ' in ' + country + ' related to ' + topics).slice(0, 590);
 }
 
 function buildSearchQuery(source: OpportunitySearchSource, country: string, hosts: readonly string[], interests: string[]): string {
@@ -167,6 +180,7 @@ function safeFailureReason(error: unknown): OpportunityStopReason {
 
 /** Runs one owner-triggered, bounded sweep. Queries and provider response bodies never enter the run record. */
 interface OpportunityDiscoveryInput {
+  web?: boolean;
   country?: string;
   repositories: OpportunityDiscoveryRepositories;
   profile: ApplicantProfile | undefined;
@@ -225,10 +239,12 @@ async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<Op
       const day = getLocalDateKey(startedAt, schedule.timeZone);
       const used = searchesUsedOnDay(schedule, await input.repositories.discoveryRuns.list(100), new Date(startedAt));
       sweep: for (const country of countries) {
-        const sources = officialOpportunitySources(country);
+        const sources = input.web
+          ? (['university', 'scholarship', 'company'] as const).map(source => ({ source, organization: '', hosts: [] as string[] }))
+          : officialOpportunitySources(country);
         for (const definition of sources) {
           const source = zeroSource(country, definition.source, definition.hosts);
-          if (source.source === 'university' && source.hosts.length === 0) {
+          if (!input.web && source.source === 'university' && source.hosts.length === 0) {
             source.state = 'skipped';
             reasonOnce(source.stopReasons, 'no_verified_host');
             reasonOnce(run.stopReasons, 'no_verified_host');
@@ -236,7 +252,9 @@ async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<Op
             continue;
           }
           try {
-            const query = buildSearchQuery(source.source, country, source.hosts, interests);
+            const query = input.web
+              ? webQuery(source.source, country, interests, profile.applicant.target.fields)
+              : buildSearchQuery(source.source, country, source.hosts, interests);
             if (!await input.repositories.discoverySchedule.reserveSearch(day, used, MAX_DAILY_SEARCHES)) {
               source.state = 'skipped';
               reasonOnce(source.stopReasons, 'budget_exhausted');
@@ -248,8 +266,9 @@ async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<Op
             source.counts.searches = 1;
             run.counts.searches += 1;
             const searchOptions = {
+              onNotice: (code: SearchNotice) => recordNotice(run, code),
               count: OPPORTUNITY_DISCOVERY_LIMITS.resultsPerSearch,
-              acceptsUrl: (url: string) => exactHost(url, source.hosts),
+              acceptsUrl: (url: string) => input.web ? isSafeOpenWebUrl(url) : exactHost(url, source.hosts),
               reserveFallback: async () => {
                 if (!await input.repositories.discoverySchedule.reserveSearch(day, used, MAX_DAILY_SEARCHES)) {
                   reasonOnce(run.stopReasons, 'budget_exhausted');
@@ -270,7 +289,7 @@ async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<Op
             run.counts.results += page.results.length;
             if (!page.results.length) reasonOnce(source.stopReasons, 'no_results');
             for (const result of page.results.slice(0, OPPORTUNITY_DISCOVERY_LIMITS.resultsPerSearch)) {
-              if (!exactHost(result.url, source.hosts)) {
+              if (input.web ? !isSafeOpenWebUrl(result.url) : !exactHost(result.url, source.hosts)) {
                 source.counts.rejected++; run.counts.rejected++;
                 reasonOnce(source.stopReasons, 'unverified_result_host');
                 continue;
@@ -283,7 +302,7 @@ async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<Op
               pageBudget--;
               let fetched: { url: string; html: string };
               try {
-                fetched = await (input.fetchPage ?? ((url, hosts) => fetchOfficialPage(url, hosts)))(result.url, [...source.hosts]);
+                fetched = await (input.fetchPage ?? ((url, hosts) => fetchOfficialPage(url, hosts, fetch, undefined, input.web ?? false)))(result.url, [...source.hosts]);
               } catch {
                 source.counts.failures++; run.counts.failures++;
                 reasonOnce(source.stopReasons, 'page_fetch_failed');
@@ -291,19 +310,20 @@ async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<Op
                 continue;
               }
               source.counts.pagesFetched++; run.counts.pagesFetched++;
-              if (!exactHost(fetched.url, source.hosts)) {
+              if (input.web ? !isSafeOpenWebUrl(fetched.url) : !exactHost(fetched.url, source.hosts)) {
                 source.counts.rejected++; run.counts.rejected++;
                 reasonOnce(source.stopReasons, 'unverified_result_host');
                 continue;
               }
               const checkedAt = now().toISOString();
-              const excerpt = extractOfficialPageExcerpt(fetched.html, 1200);
+              const html = input.web ? openWebEvidenceHtml(fetched.html) : fetched.html;
+              const excerpt = extractOfficialPageExcerpt(html, 1200);
               if (!matchingResearchInterests(excerpt, interests).length) {
                 source.counts.rejected++; run.counts.rejected++;
                 reasonOnce(source.stopReasons, 'no_interest_match');
                 continue;
               }
-              if (source.source !== 'university' && !countryIsOnOfficialPage(excerpt, country)) {
+              if ((input.web || source.source !== 'university') && !countryIsOnOfficialPage(excerpt, country)) {
                 source.counts.rejected++; run.counts.rejected++;
                 reasonOnce(source.stopReasons, 'country_not_confirmed');
                 continue;
@@ -312,9 +332,21 @@ async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<Op
               let record: ProgramRecord | undefined;
               try {
                 const fetchedHost = new URL(fetched.url).hostname.toLowerCase();
-                const organization = fetchedHost === 'www2.daad.de' ? 'DAAD'
+                if (input.web && ((source.source === 'scholarship' && !/\b(scholarships?|bursar(?:y|ies)|fellowships?|funding)\b/i.test(excerpt)) ||
+                  (source.source === 'company' && !/\b(graduate (?:program(?:me)?|scheme)|early career|recent graduates?)\b/i.test(excerpt)))) {
+                  reasonOnce(source.stopReasons, 'invalid_official_record');
+                  source.counts.rejected++; run.counts.rejected++;
+                  continue;
+                }
+                const reviewed = input.web && officialOpportunitySources(country).find(item =>
+                  item.source === source.source && exactHost(result.url, item.hosts) && exactHost(fetched.url, item.hosts));
+                const organization = input.web ? (reviewed ? reviewed.organization : fetchedHost) : fetchedHost === 'www2.daad.de' ? 'DAAD'
                   : definition.hosts.includes('erasmus-plus.ec.europa.eu') && source.source === 'scholarship' ? 'Erasmus+' : definition.organization;
-                record = createRecord({ html: fetched.html, sourceUrl: fetched.url, source: source.source, organization, country, fields: profile.applicant.target.fields, checkedAt });
+                record = createRecord({ html, sourceUrl: fetched.url, source: source.source, organization, country, fields: profile.applicant.target.fields, checkedAt });
+                if (input.web && record?.sourceEvidence && !reviewed) {
+                  record.sourceEvidence.uncertainty = 'Unverified web source. Confirm the details directly with the institution before applying.';
+                  if (source.source === 'university') record.institution = fetchedHost;
+                }
                 if (record) record.fitExplanation = assessOpportunityFit(record, profile);
               } catch { /* Malformed source details stop at the record validator. */ }
               if (!record) {
@@ -328,6 +360,7 @@ async function searchOpportunities(input: OpportunityDiscoveryInput): Promise<Op
                 reasonOnce(source.stopReasons, saved.reason === 'source' ? 'duplicate_source' : 'duplicate_identity');
               } else {
                 source.counts.saved++; run.counts.saved++;
+                (run.savedOpportunityIds ??= []).push(record.id);
                 reasonOnce(source.stopReasons, 'saved');
               }
               await persistCounts();

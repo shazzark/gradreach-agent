@@ -624,3 +624,14 @@ test('manual and scheduled searches count each fallback and stop when the daily 
     }
   }
 });
+
+test('manual search retains the Gemini failure even if Brave completes the run', async () => {
+  const { input, data } = workerFixture(['Japan'], DEFAULT_DISCOVERY_SCHEDULE);
+  input.provider = new SearchWithBackup({
+    async search() { throw failureForHttpStatus(404); },
+  }, { async search() { return []; } });
+  const run = await runManualDiscovery(input, 'Japan');
+  assert.ok('id' in run && run.id);
+  assert.equal(run.state, 'completed');
+  assert.deepEqual(data.runs.get(run.id)?.searchNotices, ['model', 'backup']);
+});

@@ -15,7 +15,10 @@ export async function getAutomaticDiscoverySettings(repositories: GradReachRepos
   ]);
   const configuredCountries = profile?.applicant.target.countries ?? [];
   const verifiedCountries = configuredCountries.filter((country) => Object.hasOwn(OFFICIAL_HOSTS_BY_REGION, country));
-  return { schedule: savedSchedule ?? { ...DEFAULT_DISCOVERY_SCHEDULE }, configuredCountries, verifiedCountries, runs, checks };
+  return {
+    schedule: savedSchedule ?? { ...DEFAULT_DISCOVERY_SCHEDULE }, configuredCountries, verifiedCountries, runs, checks,
+    fields: profile?.applicant.target.fields ?? [], researchInterests: profile?.applicant.target.researchInterests ?? [],
+  };
 }
 
 export async function saveAutomaticDiscoverySettings(repositories: GradReachRepositories, schedule: DiscoverySchedule) {

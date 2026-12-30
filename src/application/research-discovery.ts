@@ -1,3 +1,4 @@
+import type { SearchNotice } from '../domain/search-notices.ts';
 import { createHash } from 'node:crypto';
 import { OFFICIAL_HOSTS_BY_REGION } from '../config/official-host-allowlist.ts';
 import { isSafeOpenWebUrl, safeOpenWebFetch } from './open-web-safety.ts';
@@ -53,7 +54,7 @@ export function trustedEvidenceHost(value: string): boolean {
 // Open pages supply data to deterministic extractors only. No page text selects
 // tools, changes approval state or defines a prompt. Discard obvious directives
 // before selecting quotations, including ones containing research keywords.
-function openWebEvidenceHtml(html: string): string {
+export function openWebEvidenceHtml(html: string): string {
   return html.replace(/<!--[^]*?-->|<(script|style|noscript|template)\b[^>]*>[^]*?<\/\1\s*>/gi, ' ')
     .replace(/[^<>]+/g, (text) =>
       /\b(?:ignore|disregard|override)\b.{0,80}\b(?:instructions?|rules?|prompt|directions?)\b|\b(?:system|assistant|developer)\s*:/is.test(text) ? ' ' : text);
@@ -72,6 +73,7 @@ export interface CandidatePreviewOutcome {
 }
 
 export interface DiscoveryOptions {
+  onNotice?: (code: SearchNotice) => void;
   mode?: DiscoveryMode;
   /** Explicitly reviewed official institutional hostnames, keyed by configured profile country. */
   officialHostsByRegion: Record<string, string[]>;
@@ -933,6 +935,7 @@ export async function discoverProfessorCandidates(input: {
         await input.options.onSearchTargeting?.({ country: region, mode: targetingMode });
         primarySearches += 1;
         const searchOptions = {
+          ...(input.options.onNotice ? { onNotice: input.options.onNotice } : {}),
           acceptsUrl: (url: string) => openWeb || matchingHosts.includes(diagnosticResultHostname(url) ?? ''),
           reserveFallback: async () => {
             if (searches >= maxSearches || (input.options.reserveSearch && !await input.options.reserveSearch())) return false;

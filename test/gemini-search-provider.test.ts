@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GeminiSearchProvider } from '../src/infrastructure/gemini-search-provider.ts';
+import { GeminiSearchError, GeminiSearchProvider } from '../src/infrastructure/gemini-search-provider.ts';
 import { SanitizedIntegrationError } from '../src/infrastructure/sanitized-failure.ts';
 
 const model = 'gemini-2.5-flash';
@@ -86,5 +86,47 @@ test('Gemini distinguishes empty grounding from malformed, oversized and failed 
       return true;
     });
     assert.equal(calls, 1);
+  }
+});
+
+test('Gemini exposes explicit billing, quota and key issues with sanitized HTTP diagnostics', async () => {
+  const errorInfo = 'type.googleapis.com/google.rpc.ErrorInfo';
+  for (const [status, issue, detail] of [
+    [403, 'billing', { '@type': errorInfo, reason: 'BILLING_DISABLED' }],
+    [429, 'quota', { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ subject: key }] }],
+    [403, 'quota', { reason: 'QUOTA_EXCEEDED' }],
+    [429, 'limited', { '@type': errorInfo, reason: 'RATE_LIMIT_EXCEEDED' }],
+    [400, 'key', { '@type': errorInfo, reason: 'API_KEY_INVALID' }],
+    [403, 'key', { '@type': errorInfo, reason: 'API_KEY_SERVICE_BLOCKED' }],
+  ] as const) {
+    const provider = new GeminiSearchProvider(key, model, async () => Response.json({
+      error: { message: key + query, details: [{ ...detail, metadata: { consumer: key } }] },
+    }, { status }));
+    await assert.rejects(provider.search(query), (error: unknown) => {
+      assert.ok(error instanceof GeminiSearchError);
+      assert.equal(error.issue, issue);
+      assert.equal(error.failure.statusCode, status);
+      assert.equal(error.failure.kind, status === 429 ? 'rate_limited' : 'http_status');
+      assert.equal(error.failure.responseReceived, true);
+      assert.ok(!JSON.stringify(error).includes(key));
+      assert.ok(!JSON.stringify(error).includes(query));
+      return true;
+    });
+  }
+});
+
+test('Gemini does not infer billing, quota or key issues from free text, unknown reasons or oversized errors', async () => {
+  for (const body of [
+    { error: { message: 'BILLING_DISABLED API_KEY_INVALID QUOTA_EXCEEDED', status: 'PERMISSION_DENIED' } },
+    { error: { details: [{ reason: 'SERVICE_DISABLED' }, { '@type': 'unknown', reason: 'API_KEY_INVALID' }] } },
+    { error: { details: [{ reason: 'BILLING_DISABLED' }], message: 'x'.repeat(16 * 1024) } },
+  ]) {
+    const provider = new GeminiSearchProvider(key, model, async () => Response.json(body, { status: 403 }));
+    await assert.rejects(provider.search(query), (error: unknown) => {
+      assert.ok(error instanceof SanitizedIntegrationError);
+      assert.ok(!(error instanceof GeminiSearchError));
+      assert.equal(error.failure.statusCode, 403);
+      return true;
+    });
   }
 });

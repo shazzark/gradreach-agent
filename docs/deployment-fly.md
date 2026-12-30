@@ -2,7 +2,7 @@
 
 This runbook prepares the account-based website for a Fly.io deployment. The deployment has not been verified against a real Fly app, Atlas cluster, mail provider, or search provider. Review security and operations before making it public. Per-user Gmail connection, automated delivery, reply synchronization, and complete program-first discovery remain unfinished.
 
-The image runs the standard Next.js server only; it does not launch the discovery or outreach worker. Keep `OUTREACH_SENDING_ENABLED`, `GRADREACH_DISCOVERY_SCHEDULER_ENABLED`, `GRADREACH_DEV_BYPASS_AUTH`, and `MONGODB_TEST_URI` unset. Do not start those workers separately. Manual web search is a user-initiated feature and can use Brave when configured.
+The compiled Node server hosts Next.js and Socket.IO together. It launches no workers. Keep `OUTREACH_SENDING_ENABLED`, `GRADREACH_DISCOVERY_SCHEDULER_ENABLED`, `GRADREACH_DEV_BYPASS_AUTH`, and `MONGODB_TEST_URI` unset. Do not start those workers separately. Web search uses Gemini only. See [Phase 14](phase-14-live-discovery.md) for WebSocket and polling checks.
 
 ## Create the app and configure secrets
 
@@ -29,12 +29,11 @@ fly secrets set NEXT_PUBLIC_SITE_URL='https://<app-name>.fly.dev' --stage --app 
 
 `NEXT_PUBLIC_SITE_URL` is public and controls canonical URLs, social previews, crawler links and the sitemap. Use the custom domain if that is your canonical site. Omit paths, queries, fragments and credentials. The server reads the value at runtime and falls back to `AUTH_URL`.
 
-`MONGODB_DATABASE` is optional if the connection string selects the intended database. Verification, welcome and password recovery mail require `RESEND_API_KEY` and a verified sender in every environment. A missing or blank `AUTH_MAIL_FROM` falls back to `EMAIL_FROM`. Set `GEMINI_SEARCH_API_KEY` for Gemini with Google Search. Choose an available grounding-capable model using `GEMINI_SEARCH_MODEL` (default `gemini-2.5-flash`). Keep `SEARCH_PROVIDER_API_KEY` for Brave fallback or standalone search. See the [pilot checks](phase-13-search-reliability.md#phase-13b--gemini-first-discovery). Optionally set `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` for Gemini features.
+`MONGODB_DATABASE` is optional if the connection string selects the intended database. Verification, welcome and password recovery mail require `RESEND_API_KEY` and a verified sender in every environment. A missing or blank `AUTH_MAIL_FROM` falls back to `EMAIL_FROM`. Set `GEMINI_SEARCH_API_KEY` for Gemini with Google Search. Choose an available grounding-capable model using `GEMINI_SEARCH_MODEL` (default `gemini-3.5-flash`). Check model access and pricing in AI Studio. Optionally set `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` for Gemini features.
 
 ```sh
 fly secrets set GEMINI_SEARCH_API_KEY='<dedicated-search-key>' --app <app-name>
-# Optional Brave backup
-fly secrets set SEARCH_PROVIDER_API_KEY='<brave-api-key>' --app <app-name>
+fly secrets set GEMINI_SEARCH_MODEL='<supported-model-id>' --app <app-name>
 # Optional, only when using Gemini features:
 fly secrets set LLM_PROVIDER_API_KEY='<gemini-api-key>' --app <app-name>
 ```
@@ -97,7 +96,7 @@ After recovery, verify both health URLs and the public home page before clearing
 1. Open `https://<app-name>.fly.dev` and request `https://<app-name>.fly.dev/api/health`; expect HTTP 200 and `{"ok":true}`.
 2. Use the exact origin in `AUTH_URL` for sign-in. Redirect alternate hosts to that origin at the edge because a mismatched browser origin causes a 403 from `/api/account/login`. Register a test account, receive the verification email, verify it, sign in, and confirm an unauthenticated browser cannot access a workspace. Check recovery only with a test account and mailbox you control.
 3. Confirm no development authentication bypass is configured, sending is disabled, and no discovery or outreach scheduler worker is running. Inspect the Fly configuration, secret **names** (not values), running machines and logs.
-4. If Brave was configured, confirm that the subscription includes Web Search, quota remains, and outbound HTTPS can reach Brave and official university sites. Use a test profile with a country and research interests. Only run an explicitly authorized bounded search. Inspect the run history, source links and check dates. Professor discovery and program discovery have separate result types. Do not claim live search works before this succeeds.
+4. Check Gemini grounding access, remaining quota and outbound HTTPS access to public university sites. Use a test profile with a country and research interests. Only run an explicitly authorized bounded search. Inspect the run history, source links and check dates. Professor discovery and program discovery have separate result types. Do not claim live search works before this succeeds.
 5. In a test account, save a match and start a checklist. Reload Saved and Applications to confirm persistence. Check isolation in a second account. Verify a missing link returns 404 and that an anonymous private API request returns 401. The public recovery pages offer guidance, while the API responses carry the actual status codes.
 
 Back up MongoDB separately and establish monitoring and recovery procedures. A passing health check confirms only that the application can ping MongoDB; it does not validate email delivery, search, tenant isolation, or other application behavior.
@@ -123,3 +122,16 @@ Local performance targets are LCP at or below 2.5 seconds and CLS at or below 0.
 | 1440 × 900 | 368 ms | 0 |
 
 These are lab samples. Check the deployed origin with PageSpeed Insights and monitor field data before drawing conclusions about real users.
+
+### When Gemini search stops working
+
+Open Discovery and select the run, or check the recent searches on Programs. New runs retain safe failure guidance. These notices concern discovery only. Drafting and classification use their own model settings.
+
+| Notice | What to check |
+|---|---|
+| Model or endpoint unavailable, or request rejected | Confirm the exact API model ID in AI Studio for the project that owns `GEMINI_SEARCH_API_KEY`. Set `GEMINI_SEARCH_MODEL` to that ID and confirm it supports Google Search grounding and generateContent. A display name like “3.5” is insufficient. |
+| Key rejected or access denied | Check API restrictions, project permissions and model availability. A 403 alone does not establish a billing issue. |
+| Rate or quota limit | Wait before retrying. Review project usage and rate limits in AI Studio. A 429 alone does not mean credits ran out. |
+| Billing problem | Google explicitly reported billing disabled, required or not enabled. Review the linked project's billing status before changing any plan. |
+
+These messages appear after a search. They do not monitor balances or predict expiration. Operators can list Fly secret names with `fly secrets list --app gradreach-agent`. Never paste secret values into support messages. Stored notices contain only predefined codes and exclude raw provider messages, project metadata and queries.

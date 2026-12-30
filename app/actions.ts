@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { acceptDiscoveredProfessorLead, rejectDiscoveredProfessorLead } from '../src/application/discovery-lead-review.ts';
 import { triageCandidateEvidence } from '../src/application/evidence-triage.ts';
 import { assessSavedProgram, importAndAssessProgram, approveReviewedDraft, addPlannedAttempts, recordOutreachOutcome, reviewProfessorEvidence, reviewProgramOpportunity, saveApplicantProfile, saveReviewedDraft, toggleOutreachPause, saveAutomaticDiscoverySettings, toggleAutomaticDiscoveryPause } from '../src/web/owner-workflows.ts';
-import { DEFAULT_DISCOVERY_SCHEDULE, parseDiscoveryMode, runManualDiscovery, type DiscoverySchedule } from '../src/application/automatic-discovery.ts';
+import { DEFAULT_DISCOVERY_SCHEDULE, runManualDiscovery, type DiscoverySchedule } from '../src/application/automatic-discovery.ts';
 import { withOwnerData } from '../src/web/owner-data.ts';
 import { OFFICIAL_HOSTS_BY_REGION } from '../src/config/official-host-allowlist.ts';
 import { fetchOfficialPage } from '../src/application/research-discovery.ts';
@@ -66,7 +66,7 @@ export async function saveDiscoveryScheduleAction(form: FormData): Promise<never
       const day = Number(text(form, 'dayOfWeek'));
       const schedule: DiscoverySchedule = {
         ...DEFAULT_DISCOVERY_SCHEDULE,
-        mode: parseDiscoveryMode(form.get('mode')),
+        mode: 'open-web',
         enabled: form.get('enabled') === 'on',
         paused: (await repositories.discoverySchedule.get())?.paused ?? DEFAULT_DISCOVERY_SCHEDULE.paused,
         frequency: text(form, 'frequency') as DiscoverySchedule['frequency'],
@@ -138,10 +138,9 @@ export async function rejectLeadAction(form: FormData): Promise<never> {
 export async function startManualSearchAction(form: FormData): Promise<{ runId?: string; error?: string }> {
   try {
     const region = text(form, 'region');
-    const mode = parseDiscoveryMode(form.get('mode'));
+    const mode = 'open-web';
     const hosts = OFFICIAL_HOSTS_BY_REGION[region as keyof typeof OFFICIAL_HOSTS_BY_REGION] ?? [];
-    if (!searchConfigured()) return { error: 'A search provider key is required.' };
-    if (mode === 'allowlist' && !hosts.length) return { error: 'This country has no reviewed hosts for allowlist search.' };
+    if (!searchConfigured()) return { error: 'Gemini search is not configured.' };
     const token = randomUUID();
     const response = await withOwnerData(async (repositories) => {
       const profile = await repositories.profiles.get('primary');
@@ -288,7 +287,7 @@ export async function discoverOpportunitiesAction(form: FormData): Promise<never
     runId = await withOwnerData(async (repositories) => {
       if (!searchConfigured()) throw new Error('Search is unavailable');
       const profile = await repositories.profiles.get('primary');
-      const run = await runOpportunityDiscovery({ repositories, profile, provider: createSearchProvider(), requestId, country });
+      const run = await runOpportunityDiscovery({ repositories, profile, provider: createSearchProvider(), web: true, requestId, country });
       return run.id;
     });
   } catch (error) { return handleActionFailure(error, '/programs'); }

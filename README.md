@@ -5,7 +5,7 @@ GradReach helps applicants research MSc opportunities, professors, and funding u
 ## Current development state
 
 See the [current phase inventory and Socket.IO and Gemini roadmap](docs/realtime-and-ai-roadmap.md) before starting new work.
-Phase 13 starts with the [search reliability checks and results](docs/phase-13-search-reliability.md).
+See [Phase 14 search, live updates and verification](docs/phase-14-live-discovery.md).
 
 The application is being converted from a single-owner prototype to an account-based service. The current code provides registration, email verification, password login and recovery, revocable sessions, and separate MongoDB workspace records for each account. The public site uses standard Next.js startup and the confirmed-professor page reads MongoDB records.
 
@@ -44,7 +44,7 @@ Copy `.env.example` to an ignored `.env` for local settings. Process environment
 - `AUTH_URL` specifies the canonical deployed origin. Set `AUTH_TRUST_HOST=true` only for a trusted host configuration.
 - `AUTH_TRUST_PROXY=true` enables forwarded client IP handling. Enable it only behind a trusted proxy that replaces client-supplied forwarding headers. With it unset, rate limits use an unknown IP value.
 - `RESEND_API_KEY` and `AUTH_MAIL_FROM` configure verification and recovery mail. `EMAIL_FROM` is accepted if `AUTH_MAIL_FROM` is unset or blank. Account mail requires both a key and a sender in every environment. For automated tests, use the injected mail adapter. Verification and reset codes are never written to the console.
-- Set `GEMINI_SEARCH_API_KEY` for [Gemini with Google Search](docs/phase-13-search-reliability.md#phase-13b--gemini-first-discovery). Keep `SEARCH_PROVIDER_API_KEY` for Brave fallback or Brave-only search. `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` configure optional Gemini features.
+- Set `GEMINI_SEARCH_API_KEY` and `GEMINI_SEARCH_MODEL` for web searches. Only standalone CLI tools use the optional Brave key. `LLM_PROVIDER_API_KEY` and `LLM_PROVIDER_MODEL` configure optional Gemini features.
 - `GRADREACH_DISCOVERY_SCHEDULER_ENABLED` and `OUTREACH_SENDING_ENABLED` remain explicit opt-ins for the discovery and legacy outreach workers. Keep both disabled until their target and credentials have been reviewed.
 
 Registration and password recovery use short-lived, single-use email codes. Auth.js sessions are checked against the account's token version. A password reset or logout increments that version to invalidate existing sessions. Login rate limits and audit events are stored in MongoDB. An email address verified this way confirms mailbox access only.
@@ -58,13 +58,13 @@ In Google Search Console and Bing Webmaster Tools, add the canonical site, verif
 ## From a profile to an application
 
 1. Verify your email, sign in and save countries and research interests on `/profile`. Signing in from a private page returns you to that page. The profile email field does not change your login.
-2. At `/workspace`, filter existing records locally or use **Find new programs and funding online** to search official sources for a saved country. An online search sends search terms to Gemini, Brave or both. Professor and program searches share the same account budget. Without a search key, [import a reviewed record](docs/program-record-format.md).
+2. At `/workspace`, filter existing records locally or use **Search the web with Gemini** to search official sources for a saved country. An online search sends search terms to Gemini. Professor and program searches share the same account budget. Without a search key, [import a reviewed record](docs/program-record-format.md).
 3. Review the source and date at `/programs`. The page compares approved MSc records with your current profile. Reassess to store a fresh snapshot. Choose **Save or start checklist** to return to the match.
 4. Saved and Applications belong to your account. Starting a checklist saves the match. Unsaving does not cancel work in progress. Pausing moves the checklist back to Saved and preserves checked steps. Check deadlines, eligibility, documents and the application route before applying on the official site.
 
 ## Discovery and review
 
-Use `/discovery` to choose a country and search mode. Allowlist mode uses reviewed exact hosts, open-web mode searches beyond them, and hybrid starts with the allowlist. The bounded manual search records run details and keeps unverified-host leads for human review. Unverified-host leads remain ineligible for drafting and approval.
+Use `/discovery` to find professors with Gemini using a profile country and research interests. The bounded manual search records run details and keeps unverified-host leads for human review. Unverified-host leads remain ineligible for drafting and approval.
 
 `/programs` includes separately labelled scholarship, company, and other reviewed opportunity sources. Source URLs and dates are retained. Research-interest fit does not establish admissions eligibility, funding, or affordability.
 

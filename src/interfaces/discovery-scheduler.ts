@@ -70,6 +70,7 @@ export async function runDiscoverySchedulerCycle(
           },
           configuredCountries: profile.applicant.target.countries,
           verifiedCountries: Object.keys(OFFICIAL_HOSTS_BY_REGION),
+          mode: 'open-web',
           provider: createSearchProvider(),
           officialHostsByRegion: hosts,
           countryCodesByRegion: COUNTRY_CODES,
