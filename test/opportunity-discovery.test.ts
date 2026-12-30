@@ -226,7 +226,12 @@ test('Gemini web discovery uses profile topics without host filters and keeps un
       { title: 'Private', excerpt: 'snippet', url: 'https://127.0.0.1/admin' }];
   } };
   const { repositories, records } = harness(provider);
-  const run = await runOpportunityDiscovery({ repositories, provider, profile, web: true,
+  const privateProfile = structuredClone(profile);
+  privateProfile.applicant.academicBackground = {
+    researchExperience: 'private-method', publications: 'private-title',
+    residenceCountry: 'private-location', studyFormat: 'coursework',
+  };
+  const run = await runOpportunityDiscovery({ repositories, provider, profile: privateProfile, web: true,
     requestId: 'cccccccc-cccc-4ccc-bccc-cccccccccccc',
     async fetchPage(url) {
       assert.equal(url, 'https://campus.example.edu/msc');
@@ -236,7 +241,7 @@ test('Gemini web discovery uses profile topics without host filters and keeps un
   assert.equal(queries.length, 3);
   for (const query of queries) {
     assert.match(query, /Belgium.*distributed systems/);
-    assert.doesNotMatch(query, /site:|ugent|daad/i);
+    assert.doesNotMatch(query, /site:|ugent|daad|private-|coursework/i);
   }
   assert.equal(run.counts.saved, 1);
   assert.match(JSON.stringify(records), /Unverified web source/);

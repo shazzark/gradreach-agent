@@ -5,6 +5,12 @@
     "phone": "",
     "nationality": "",
     "currentLocation": "",
+    "academicBackground": {
+      "residenceCountry": "",
+      "researchExperience": "",
+      "publications": "",
+      "studyFormat": ""
+    },
     "degree": {
       "title": "",
       "institution": "",

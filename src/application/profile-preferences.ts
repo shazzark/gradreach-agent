@@ -1,3 +1,4 @@
+import { type AcademicBackground, parseAcademicBackground } from '../domain/academic-background.ts';
 import { OFFICIAL_HOSTS_BY_REGION } from '../config/official-host-allowlist.ts';
 
 const countryNames = new Map(Object.keys(OFFICIAL_HOSTS_BY_REGION).map(name => [name.toLowerCase(), name]));
@@ -25,4 +26,22 @@ export function readProfilePreferenceList(form: FormData, repeatedName: string, 
   const values = legacyValue.split(',').map((value) => value.trim()).filter(Boolean);
   if (!values.length) throw new Error(`At least one ${legacyName} value is required`);
   return values;
+}
+
+export function readAcademicBackground(form: FormData, previous?: AcademicBackground): AcademicBackground {
+  function read(key: keyof AcademicBackground) {
+    const values = form.getAll(key);
+    if (values.length > 1) throw new Error('Duplicate academic field');
+    return values.length ? values[0] : previous?.[key];
+  }
+  return parseAcademicBackground({
+    residenceCountry: read('residenceCountry'), researchExperience: read('researchExperience'),
+    publications: read('publications'), studyFormat: read('studyFormat'),
+  });
+}
+
+// Validate new edits without preventing an older imported profile from loading.
+export function validateAcademicNumbers(gpa: number | null, scale: number | null, tuition: number | null, currency: string) {
+  if (scale !== null && (scale <= 0 || (gpa !== null && gpa > scale))) throw new Error('Invalid GPA scale');
+  if (tuition !== null && !/^[a-z]{3}$/i.test(currency)) throw new Error('Invalid tuition currency');
 }

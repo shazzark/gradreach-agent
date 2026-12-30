@@ -1,5 +1,8 @@
+import { type AcademicBackground, parseAcademicBackground } from './academic-background.ts';
+
 export interface ApplicantProfile {
   applicant: {
+    academicBackground?: AcademicBackground;
     fullName: string;
     email: string;
     phone: string;
@@ -132,6 +135,9 @@ export function parseApplicantProfile(value: unknown): ApplicantProfile {
 
   return {
     applicant: {
+      ...(applicant.academicBackground === undefined ? {} : {
+        academicBackground: parseAcademicBackground(record(applicant.academicBackground, 'academicBackground')),
+      }),
       fullName: stringField(applicant, 'fullName', 'profile.applicant'),
       email: stringField(applicant, 'email', 'profile.applicant'),
       phone: stringField(applicant, 'phone', 'profile.applicant'),

@@ -153,10 +153,16 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
     preferences.append('targetCountry', 'Holy See');
     preferences.append('researchInterest', 'Distributed systems');
     const edited = structuredClone(profile);
+    edited.applicant.academicBackground = {
+      residenceCountry: 'Japan', researchExperience: 'Synthetic research note',
+      publications: 'Synthetic conference', studyFormat: 'mixed',
+    };
     edited.applicant.target.countries = readProfilePreferenceList(preferences, 'targetCountry', 'countries');
     edited.applicant.target.researchInterests = readProfilePreferenceList(preferences, 'researchInterest', 'researchInterests');
     await saveApplicantProfile({ repositories: alice, edited });
     const restored = await createUserRepositories(db, 'alice').profiles.get('primary');
+    assert.deepEqual(restored?.applicant.academicBackground, edited.applicant.academicBackground);
+    assert.equal(await bob.profiles.get('primary'), undefined);
     assert.deepEqual(restored?.applicant.target.countries, ['Japan', 'Holy See']);
     assert.deepEqual(restored?.applicant.target.researchInterests, ['Distributed systems']);
     await alice.profiles.save('primary', profile);
