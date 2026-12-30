@@ -103,6 +103,6 @@ test('private route source files load through the authenticated owner workspace 
   assert.match(ownerLayout, /await requireOwner\(\)/);
   assert.doesNotMatch(confirmedPage, /loadConfirmedProfessorPreviewData|discovery-previews|local preview/i);
   assert.match(confirmedPage, /repositories\.confirmedProfessors\.list\(\)/);
-  assert.match(confirmedPage, /Saved in MongoDB/);
+  assert.match(confirmedPage, /Your professor library/);
   assert.match(confirmedPage, /Confirmed professors/);
 });

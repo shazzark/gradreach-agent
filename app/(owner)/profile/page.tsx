@@ -1,3 +1,4 @@
+import { ResearchHeading } from '../../../src/web/research-heading.tsx';
 import type { Metadata } from 'next';
 import { saveProfileAction } from '../../actions.ts';
 import { createEmptyApplicantProfile, isApplicantProfileIncomplete } from '../../../src/domain/applicant-profile.ts';
@@ -19,13 +20,19 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
   const { applicant } = profile;
   const { degree, target, englishEvidence, documents } = applicant;
   const setupNeeded = isApplicantProfileIncomplete(savedProfile);
-  return <main className="min-w-0">
-    <div className={ui.pageHead}><div><p className={ui.eyebrow}>Private settings</p><h1 className={ui.pageTitle}>{setupNeeded ? 'Set up your profile' : 'Applicant profile'}</h1><p className={ui.pageDescription}>These editable details are saved in your private profile. Unknown optional information can stay blank; no transcript is required.</p></div><span className={ui.tag}>{setupNeeded ? 'Setup needed' : 'Profile ready'}</span></div>
-    {query.state === 'saved' ? <p className={ui.note} role="status">Profile saved.</p> : query.state === 'unavailable' ? <p className={ui.warning} role="status">Profile could not be saved. Check required values and try again.</p> : null}
-    {setupNeeded ? <p className={ui.warning} role="status">Some core study or target settings are incomplete. Save the information you know and return to this page when you have more details.</p> : null}
+  return <main className="mx-auto min-w-0 max-w-6xl">
+    <ResearchHeading title={setupNeeded ? 'Set up your profile' : 'Applicant profile'}
+      description="Tell us where you want to study and what interests you. You can update these private details whenever your plans change."
+      action="Explore programs" href="/programs"/>
+    {query.state === 'saved' ? <p className={ui.note} role="status">Profile saved. <a className="font-semibold underline" href="/workspace">See your matches</a></p> : query.state === 'unavailable' ? <p className={ui.warning} role="status">Profile could not be saved. Check required values and try again.</p> : null}
+    {setupNeeded ? <p className={ui.warning} role="status">Complete the required fields below. You can leave optional details blank.</p> : null}
+    <nav aria-label="Profile sections" className="my-5 flex flex-wrap gap-2">
+      {['About you', 'Current degree', 'Study goals', 'English tests', 'Documents'].map((label, index) =>
+        <a key={label} className="rounded-full border border-line bg-white px-4 py-2 text-sm font-semibold hover:border-green" href={'#profile-' + index}>{label}</a>)}
+    </nav>
     <form action={saveProfileAction} className={`${ui.stack} w-full`}>
-      <section className={ui.panel}>
-        <h2 className={ui.sectionTitle}>Applicant</h2>
+      <section id="profile-0" className={`${ui.panel} scroll-mt-32`}>
+        <h2 className="mb-5 flex items-center gap-3 text-xl font-bold"><span className="grid size-8 place-items-center rounded-full bg-green-soft text-sm text-green-dark">1</span>About you</h2>
         <div className={formGrid}>
           <label className={ui.formLabel}>Full name {optional}<input className={ui.input} name="fullName" defaultValue={applicant.fullName} maxLength={160}/></label>
           <label className={ui.formLabel}>Email {optional}<input className={ui.input} name="email" type="email" defaultValue={applicant.email} maxLength={254}/></label>
@@ -35,8 +42,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         </div>
       </section>
 
-      <section className={ui.panel}>
-        <h2 className={ui.sectionTitle}>Current degree</h2>
+      <section id="profile-1" className={`${ui.panel} scroll-mt-32`}>
+        <h2 className="mb-5 flex items-center gap-3 text-xl font-bold"><span className="grid size-8 place-items-center rounded-full bg-green-soft text-sm text-green-dark">2</span>Current degree</h2>
         <div className={formGrid}>
           <label className={ui.formLabel}>Degree title<input className={ui.input} name="degreeTitle" defaultValue={degree.title} maxLength={160} required/></label>
           <label className={ui.formLabel}>Institution<input className={ui.input} name="degreeInstitution" defaultValue={degree.institution} maxLength={200} required/></label>
@@ -49,8 +56,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         </div>
       </section>
 
-      <section className={ui.panel}>
-        <h2 className={ui.sectionTitle}>Target study</h2>
+      <section id="profile-2" className={`${ui.panel} scroll-mt-32`}>
+        <h2 className="mb-5 flex items-center gap-3 text-xl font-bold"><span className="grid size-8 place-items-center rounded-full bg-green-soft text-sm text-green-dark">3</span>Study goals</h2>
         <div className={formGrid}>
           <div className="min-w-0 xl:col-span-3"><ResearchPreferencesEditor countries={target.countries} interests={target.researchInterests}/><p className={`${ui.muted} mb-0 mt-2 text-xs`}>Saved preferences control manual and scheduled discovery. Custom interests are allowed; unsupported countries remain selected but are skipped until their exact official host is verified.</p></div>
           <label className={ui.formLabel}>Target degree field(s), comma separated<input className={ui.input} name="fields" defaultValue={target.fields.join(', ')} maxLength={2000} required/></label>
@@ -62,8 +69,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         </div>
       </section>
 
-      <section className={ui.panel}>
-        <h2 className={ui.sectionTitle}>English-test details</h2>
+      <section id="profile-3" className={`${ui.panel} scroll-mt-32`}>
+        <h2 className="mb-5 flex items-center gap-3 text-xl font-bold"><span className="grid size-8 place-items-center rounded-full bg-green-soft text-sm text-green-dark">4</span>English tests</h2>
         <div className={formGrid}>
           <label className={ui.formLabel}>Test status {optional}<input className={ui.input} name="testStatus" defaultValue={englishEvidence.testStatus} maxLength={80}/></label>
           <label className={ui.formLabel}>Test name {optional}<input className={ui.input} name="testName" defaultValue={englishEvidence.testName} maxLength={100}/></label>
@@ -73,8 +80,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         </div>
       </section>
 
-      <section className={ui.panel}>
-        <h2 className={ui.sectionTitle}>Documents and links</h2>
+      <section id="profile-4" className={`${ui.panel} scroll-mt-32`}>
+        <h2 className="mb-5 flex items-center gap-3 text-xl font-bold"><span className="grid size-8 place-items-center rounded-full bg-green-soft text-sm text-green-dark">5</span>Documents</h2>
         <p>All paths and links are optional. A transcript is not needed to save this profile.</p>
         <div className={formGrid}>
           <label className={ui.formLabel}>CV file path {optional}<input className={ui.input} name="academicCvPath" defaultValue={documents.academicCvPath} maxLength={1000}/></label>
@@ -85,7 +92,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         </div>
       </section>
 
-      <button className={`${ui.primaryButton} justify-self-start`} type="submit">Save private profile</button>
+      <button className={`${ui.primaryButton} justify-self-start`} type="submit">Save profile</button>
       <p className={`${ui.muted} m-0 text-sm`}>Saving profile settings does not verify leads, change approvals, or send email.</p>
     </form>
   </main>;

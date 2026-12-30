@@ -89,9 +89,11 @@ const resendErrorNames = new Set([
   'application_error', 'internal_server_error', 'insufficient_quota', 'invalid_region',
 ]);
 
-async function safeResendErrorName(response: Response): Promise<string> {
+type ResendDiagnostic = { code: string; hint?: 'sandbox_recipient' | 'sender_domain_unverified' };
+
+async function safeResendDiagnostic(response: Response): Promise<ResendDiagnostic> {
   const reader = response.body?.getReader();
-  if (!reader) return 'unknown';
+  if (!reader) return { code: 'unknown' };
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
@@ -99,18 +101,31 @@ async function safeResendErrorName(response: Response): Promise<string> {
       const part = await reader.read();
       if (part.done) break;
       size += part.value.byteLength;
-      if (size > 4096) return 'unknown';
+      if (size > 4096) return { code: 'unknown' };
       chunks.push(part.value);
     }
     const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     if (body && typeof body === 'object' && 'name' in body && typeof body.name === 'string'
-      && resendErrorNames.has(body.name)) return body.name;
+      && resendErrorNames.has(body.name)) {
+      const code = body.name;
+      // Match only recognizable provider phrases. Never log arbitrary message text.
+      if (response.status === 403 && code === 'validation_error' &&
+          'message' in body && typeof body.message === 'string') {
+        if (/only send testing emails to your own email address/i.test(body.message)) {
+          return { code, hint: 'sandbox_recipient' };
+        }
+        if (/domain (?:is not|has not been) verified/i.test(body.message)) {
+          return { code, hint: 'sender_domain_unverified' };
+        }
+      }
+      return { code };
+    }
   } catch {
     // Do not expose malformed response bodies or parsing errors.
   } finally {
     await reader.cancel().catch(() => undefined);
   }
-  return 'unknown';
+  return { code: 'unknown' };
 }
 
 function validSender(from: string): boolean {
@@ -123,15 +138,9 @@ export function accountMailer(): { sendCode: SendCode; sendWelcome: SendWelcome 
   const key = process.env.RESEND_API_KEY;
   const from = process.env.AUTH_MAIL_FROM?.trim() || process.env.EMAIL_FROM?.trim();
   if (!key || !from) {
-    if (process.env.NODE_ENV === 'production' || key || from) {
-      if (!key) console.error('[account-mail] missing_resend_api_key');
-      if (!from) console.error('[account-mail] missing_sender');
-      throw mailFailure();
-    }
-    return {
-      sendCode: async (_email, code, purpose) => { console.info('[development] %s code: %s', purpose, code); },
-      sendWelcome: async () => {},
-    };
+    if (!key) console.error('[account-mail] missing_resend_api_key');
+    if (!from) console.error('[account-mail] missing_sender');
+    throw mailFailure();
   }
   // Reject malformed secrets rather than silently changing their bytes.
   if (key !== key.trim() || /\s/.test(key)) {
@@ -162,8 +171,8 @@ export function accountMailer(): { sendCode: SendCode; sendWelcome: SendWelcome 
         : response.status === 403 ? 'delivery_forbidden'
         : response.status === 429 ? 'delivery_rate_limited'
           : response.status >= 500 ? 'delivery_provider_failed' : 'delivery_rejected';
-      const code = await safeResendErrorName(response);
-      console.error('[account-mail] %s status=%d code=%s', category, response.status, code);
+      const { code, hint } = await safeResendDiagnostic(response);
+      console.error('[account-mail] %s status=%d code=%s hint=%s', category, response.status, code, hint ?? 'unknown');
       throw mailFailure();
     }
     await response.body?.cancel().catch(() => undefined);
@@ -289,10 +298,17 @@ export async function createAccountAuth(
     async signup(input: unknown) {
       const parsed = registration.safeParse(input);
       if (!parsed.success) throw new AuthError('Enter a name, valid email and password of 8–72 bytes including a letter and number');
-      const send = sendCode ?? accountMailer().sendCode;
       const { name, email, password } = parsed.data;
-      if (!await claim(digest('signup-email', email), MINUTE)) return;
-      if (!await claim(digest('signup-ip', context.ip), MINUTE)) return;
+      const allowed = await claim(digest('signup-email', email), MINUTE)
+        && await claim(digest('signup-ip', context.ip), MINUTE);
+      // Permit one immediate retry to report an existing registration, without
+      // allowing extra signup attempts, mail deliveries or unlimited lookups.
+      const conflict = () => new AuthError('Account already exists', 409);
+      if (allowed || await claim(digest('signup-retry-ip', context.ip), MINUTE)) {
+        if (await users.findOne({ email }, { projection: { _id: 1 } })) throw conflict();
+      }
+      if (!allowed) throw new AuthError('Please try again later', 429);
+      const send = sendCode ?? accountMailer().sendCode;
       const passwordHash = await bcrypt.hash(password, 12);
       const now = clock();
       const id = randomUUID();
@@ -302,14 +318,14 @@ export async function createAccountAuth(
       };
       try { await users.insertOne(user); }
       catch (error) {
-        if (duplicate(error)) return;
+        // Concurrent inserts are resolved by the unique email index.
+        if (duplicate(error) && await users.findOne({ email }, { projection: { _id: 1 } })) throw conflict();
         throw error;
       }
       await audit('signup', email, id);
       try { await issue(user, 'verify', send); }
       catch (error) {
-        // A delivery failure must not distinguish a new address from an
-        // already registered address in the public signup response.
+        // The registration succeeded. Verification can request a fresh code.
         if (!(error instanceof AuthError)) throw error;
       }
     },

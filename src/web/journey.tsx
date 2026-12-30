@@ -65,15 +65,19 @@ export function Journey({ items, progress, view, setup, fields, countries, today
   const chip = 'rounded-full border border-line px-4 py-2 text-sm font-semibold bg-white hover:border-green aria-pressed:bg-green-dark aria-pressed:text-white';
   const clear = () => { setQuery(''); setDegree(false); setFunding(false); setCountry(''); setDated(false); };
   return <main className="mx-auto max-w-6xl py-8 sm:py-12">
-    <section className="mb-9">
-      <h1 className="mb-5 font-display text-3xl font-bold tracking-tight sm:text-5xl">
+    <section className="mb-8">
+      <p className={ui.privateLabel}>{view === 'find' ? 'Explore' : view === 'saved' ? 'Your shortlist' : 'Application planner'}</p>
+      <h1 className="mb-3 mt-2 font-display text-3xl font-bold tracking-tight sm:text-5xl">
         {view === 'find' ? 'What are you aiming for?' : view === 'saved' ? 'Saved opportunities' : 'Your applications'}
       </h1>
+      <p className={ui.pageDescription + ' mb-6'}>{view === 'find' ? 'Search your opportunities by subject, university or country.' :
+        view === 'saved' ? 'Compare your picks and start a checklist for each one you want to pursue.' :
+        'Track what you’ve checked. Submit each application on the official site.'}</p>
       <form role="search" onSubmit={e => { e.preventDefault(); document.getElementById('matches')?.focus(); }}
         className="flex gap-2 rounded-2xl border border-line bg-white p-2 shadow-soft focus-within:border-green">
-        <input type="search" aria-label="Search your opportunities" placeholder="Try MSc biology Canada"
+        <input type="search" aria-label="Search your opportunities" placeholder={view === 'find' ? 'Try MSc biology Canada' : view === 'saved' ? 'Search saved items' : 'Search applications'}
           className="min-w-0 flex-1 px-3 outline-none" value={query} onChange={e => setQuery(e.target.value)}/>
-        <button className={ui.primaryButton}>Show matches</button>
+        <button className={ui.primaryButton}>{view === 'find' ? 'Show matches' : 'Search'}</button>
       </form>
       <div className="mt-4 flex flex-wrap gap-2">
         <button className={chip} aria-pressed={degree} onClick={() => setDegree(!degree)}>MSc</button>
@@ -94,10 +98,10 @@ export function Journey({ items, progress, view, setup, fields, countries, today
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(270px,1fr)]">
       <section className="min-w-0">
         <div className={ui.cardTopline}>
-          <h2 id="matches" tabIndex={-1} className="text-xl font-bold">{view === 'find' ? 'Your match feed' : view === 'saved' ? 'Your shortlist' : 'Application checklists'}</h2>
+          <h2 id="matches" tabIndex={-1} className="text-xl font-bold">{view === 'find' ? 'Your match feed' : view === 'saved' ? 'Compare opportunities' : 'Your checklists'}</h2>
           <Link href="/programs" className="text-sm font-semibold text-green underline">Explore programs →</Link>
         </div>
-        <p className="mb-5 mt-1 text-sm text-muted" aria-live="polite">{rows.length} of {items.length} opportunities in your workspace</p>
+        <p className="mb-5 mt-1 text-sm text-muted" aria-live="polite">{rows.length} {rows.length === 1 ? 'opportunity' : 'opportunities'}{filtered ? ' matching your filters' : ''}</p>
         {!rows.length && <div className={ui.panel}>
           <h3 className={ui.sectionTitle}>{filtered ? 'No matches for these filters' : view === 'find' ? 'Find your first opportunity' : view === 'saved' ? 'Save a match to revisit it here' : 'Start a checklist from a match'}</h3>
           {filtered ? <button className={ui.secondaryButton} onClick={clear}>Clear filters</button> :
@@ -114,11 +118,14 @@ export function Journey({ items, progress, view, setup, fields, countries, today
             <p className="text-sm text-muted">{item.institution}</p>
             <p className="my-4 border-l-2 border-green pl-3 text-sm">{item.rejected ? 'Rejected during review.' : item.reason}</p>
             {entry?.started && <fieldset disabled={pending} className="grid gap-2 rounded-xl bg-paper p-4 text-sm">
+              <legend className="px-1 font-semibold text-green-dark">{entry.done.length === tasks.length ? 'Checklist complete' : entry.done.length + ' of ' + tasks.length + ' steps complete'}</legend>
+              <progress className="h-2 w-full accent-green" aria-label="Checklist progress" value={entry.done.length} max={tasks.length}/>
               {tasks.map(([key,label]) => <label key={key} className="flex items-start gap-2">
                 <input className="mt-1 accent-green" type="checkbox" checked={entry.done.includes(key)}
                   onChange={e => change(item.id,e.target.checked ? 'check' : 'uncheck',key)}/>{label}</label>)}
             </fieldset>}
             <div className={ui.actions}>
+              {entry?.started && view === 'saved' && <Link href={'/workspace?view=applications#match-' + encodeURIComponent(item.id)} className={ui.primaryButton}>Open application</Link>}
               {!entry?.started && <button disabled={pending} onClick={() => change(item.id,'start')} className={ui.primaryButton}>Start checklist</button>}
               <button disabled={pending} aria-pressed={!!entry?.saved} className={ui.secondaryButton}
                 onClick={() => change(item.id,entry?.saved ? 'unsave' : 'save')}>{entry?.saved ? 'Unsave' : 'Save'}</button>
@@ -128,7 +135,7 @@ export function Journey({ items, progress, view, setup, fields, countries, today
           </article>;
         })}</div>
       </section>
-      <aside className="rounded-2xl bg-green-dark p-6 text-white lg:sticky lg:top-6">
+      <aside className="rounded-2xl bg-green-dark p-6 text-white lg:sticky lg:top-24">
         <h2 className="text-sm font-semibold text-emerald-200">Next best step</h2>
         <p className="my-4 text-2xl font-bold leading-tight">{setup ? 'Complete your applicant profile' : active ? action : 'Explore more opportunities'}</p>
         {active && !setup && <p className="mb-5 text-sm text-emerald-50">{active.name}</p>}

@@ -27,8 +27,17 @@ test('signup navigates to verification for generic success and keeps errors on t
   assert.equal(success.next, 'verify');
   assert.equal(success.email, 'person@example.test');
   assert.ok(!JSON.stringify(success).includes('not-persisted-123'));
-  // Existing or throttled accounts follow the same generic service return path.
-  assert.deepEqual(await signupAction({ message: '' }, form), success);
+  globals.__accountFlowTestService = { signup: async () => { throw new AuthError('sensitive database detail', 409); } };
+  const conflict = await signupAction({ message: '' }, form);
+  assert.equal(conflict.conflict, true);
+  assert.match(conflict.message, /account already exists/i);
+  assert.equal(conflict.next, undefined);
+  assert.doesNotMatch(JSON.stringify(conflict), /person@example|sensitive|not-persisted/);
+  globals.__accountFlowTestService = { signup: async () => { throw new AuthError('limited', 429); } };
+  const limited = await signupAction({ message: '' }, form);
+  assert.equal(limited.conflict, undefined);
+  assert.equal(limited.next, undefined);
+  assert.match(limited.message, /wait a minute/);
   globals.__accountFlowTestService = { signup: async () => { throw new AuthError('invalid', 400); } };
   assert.equal((await signupAction({ message: '' }, form)).next, undefined);
   globals.__accountFlowTestService = { signup: async () => { throw new Error('database details'); } };
@@ -52,12 +61,13 @@ test('signup navigates to verification for generic success and keeps errors on t
 test('password recovery advances only with a verified ticket and matching passwords', async (t) => {
   const globals = globalThis as typeof globalThis & { __accountFlowTestService?: Record<string, (data: Record<string, string>) => Promise<unknown>> };
   t.after(() => { delete globals.__accountFlowTestService; });
-  const { forgotAction, resetVerifyAction, resetAction } = await import('../src/web/account-actions.ts');
+  const { forgotAction, resendAction, resetVerifyAction, resetAction } = await import('../src/web/account-actions.ts');
   const form = new FormData();
   const initial = { message: '' };
   let saves = 0;
   globals.__accountFlowTestService = {
     forgot: async () => {},
+    resend: async () => {},
     verifyReset: async ({ code }) => {
       if (code !== '023456') throw new AuthError('invalid');
       return { ticket: 'example-ticket' };
@@ -69,9 +79,12 @@ test('password recovery advances only with a verified ticket and matching passwo
   };
   form.set('email', 'user@example.test');
   const sent = await forgotAction(initial, form);
+  const resent = await resendAction(initial, form);
   form.set('email', 'unknown@example.test');
   assert.equal(sent.ok, true);
   assert.deepEqual(await forgotAction(initial, form), sent);
+  assert.deepEqual(await resendAction(initial, form), resent);
+  assert.equal(resent.conflict, undefined);
   form.set('email', 'user@example.test');
   form.set('code', '000000');
   assert.equal((await resetVerifyAction(initial, form)).ticket, undefined);

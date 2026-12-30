@@ -1,3 +1,4 @@
+import { ResearchHeading } from '../../../../../src/web/research-heading.tsx';
 import Link from 'next/link';
 import { linkedMscProgramEvidence } from '../../../../../src/application/program-page-evidence.ts';
 import { LinkedMscPages } from '../../../../../src/web/linked-msc-pages.tsx';
@@ -29,20 +30,16 @@ export default async function DiscoveryRunPage({ params }: { params: Promise<{ r
   const professorIds = new Set(runs.flatMap((item) => runRecordIds(item, 'confirmed_professor')));
   const professors = data.professors.filter((professor) => professorIds.has(professor.stableId));
   const diagnostics = runs.flatMap((item) => (item.resultDiagnostics ?? []).map((diagnostic) => ({ country: item.country, ...diagnostic })));
-  return <main className="min-w-0">
-    <div className={ui.pageHead}>
-      <div><p className={ui.eyebrow}>Search details</p><h1 className={ui.pageTitle}>{run.country ?? run.countries?.join(', ') ?? 'Discovery run'}</h1>
-        <p className={ui.pageDescription}>{run.mode ?? 'allowlist'} · {run.state} · Started {discoveryTimestamp(run.startedAt) ?? 'unknown'}{run.completedAt ? ` · Finished ${discoveryTimestamp(run.completedAt) ?? 'unknown'}` : ''}</p></div>
-      <span className={ui.status}>{run.state}</span>
-    </div>
-    <div className={ui.actions}><Link className={ui.secondaryButton} href="/discovery">Back to search</Link><Link className={ui.secondaryButton} href={`/leads?run=${encodeURIComponent(run.id)}`}>View leads from this run</Link></div>
-    <section className={ui.section}><h2 className={ui.sectionTitle}>What this search did</h2>
+  return <main className="mx-auto min-w-0 max-w-6xl">
+    <ResearchHeading title={run.country ?? run.countries?.join(', ') ?? 'Search details'} description={<>{run.mode ?? 'allowlist'} · {run.state} · Started {discoveryTimestamp(run.startedAt) ?? 'unknown'}{run.completedAt ? ` · Finished ${discoveryTimestamp(run.completedAt) ?? 'unknown'}` : ''}</>} href="/discovery" action="Back to search"/>
+    <div className={ui.actions}><Link className={ui.secondaryButton} href={`/leads?run=${encodeURIComponent(run.id)}`}>View leads from this run</Link></div>
+    <details open={Boolean(run.failureCode)} className={ui.section}><summary className="cursor-pointer font-semibold">What this search did</summary>
       <div className={ui.panel}><p>{run.counts.searches} Brave queries · {run.counts.pageFetches ?? 0} pages fetched · {run.counts.results} results scanned</p>
         <p>{run.counts.duplicates} duplicates · {run.counts.rejections} rejected · {run.counts.fetchFailures} fetch failures</p>
         {run.failureCode ? <p className={ui.warning}>Provider or run error: {run.failureCode}</p> : null}
         {diagnostics.length ? <ul>{diagnostics.map((item, index) => <li key={index}>Result {item.resultNumber}{item.country ? ` · ${item.country}` : ''} · {item.stage.replaceAll('_', ' ')} · {item.reason.replaceAll('_', ' ')}{item.statusCode ? ` · HTTP ${item.statusCode}` : ''}</li>)}</ul> : <p className={ui.muted}>No per-result diagnostics were recorded for this run.</p>}
       </div>
-    </section>
+    </details>
     <section className={ui.section}><h2 className={ui.sectionTitle}>What it found and how useful it is</h2>
       <p className="text-sm text-muted">{run.counts.saved} leads saved · {run.counts.professorsSaved ?? 0} confirmed professor records · {leads.filter((lead) => lead.evidenceStatus === 'unverified-host').length} linked unverified hosts</p>
       <div className={ui.list}>

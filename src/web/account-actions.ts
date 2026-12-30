@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 import { AuthError } from '../application/account-auth.ts';
 import { accountRequestContext, reportAccountFailure, withAccountAuth } from './account-service.ts';
 
-type FormState = { message: string; ok?: boolean; next?: 'verify' | 'login'; email?: string };
+type FormState = { message: string; ok?: boolean; conflict?: boolean; next?: 'verify' | 'login'; email?: string };
 function data(form: FormData) {
   return Object.fromEntries(['name', 'email', 'password', 'code', 'ticket'].map((key) => [key, form.get(key)]));
 }
@@ -19,6 +19,10 @@ async function requestAction(
     await withAccountAuth(context, (service) => service[action](data(form)));
     return { message: success, ok: true };
   } catch (error) {
+    if (action === 'signup' && error instanceof AuthError) {
+      if (error.status === 409) return { conflict: true, message: 'An account already exists for this email address.' };
+      if (error.status === 429) return { message: 'Please wait a minute before trying to create an account again.' };
+    }
     if (error instanceof AuthError && error.status === 400) {
       return { message: action === 'signup'
         ? 'Check the name, email and password, then try again.'

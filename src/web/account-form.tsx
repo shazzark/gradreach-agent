@@ -10,7 +10,7 @@ import { PasswordRecovery } from './password-recovery.tsx';
 import { ui } from './ui-classes.ts';
 
 type FormKind = 'signup' | 'login' | 'verify' | 'forgot' | 'reset';
-const initial: { message: string; ok?: boolean; next?: 'verify' | 'login'; email?: string } = { message: '' };
+const initial: { message: string; ok?: boolean; conflict?: boolean; next?: 'verify' | 'login'; email?: string } = { message: '' };
 
 const verificationEmail = 'gradreach-verification-email';
 const resendDeadline = 'gradreach-resend-deadline';
@@ -69,7 +69,7 @@ function LoginForm() {
   return <form onSubmit={submit} className="grid gap-4">
     <label className={ui.formLabel}>Email address<input className={ui.input} name="email" type="email" autoComplete="email" maxLength={254} required/></label>
     <label className={ui.formLabel}>Password<input className={ui.input} name="password" type="password" autoComplete="current-password" maxLength={72} required/></label>
-    {message && <p className={ui.warning} role="alert">{message}</p>}
+    {message && <p className={message.startsWith('Email verified') ? ui.note : ui.warning} role="status">{message}</p>}
     <button type="submit" className={ui.primaryButton} disabled={pending}>{pending ? 'Please wait…' : 'Sign in'}</button>
   </form>;
 }
@@ -167,34 +167,54 @@ function SignupForm() {
       <input className={ui.input} name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} required/>
       <span className="text-xs font-normal text-muted">Use 8–72 characters, including at least one letter and one number.</span>
     </label>
-    {state.message && <p className={ui.note} role="status" aria-live="polite">{state.message}</p>}
+    {state.conflict ? <div role="alert" className="rounded-xl border border-amber/20 bg-amber-soft p-4 text-sm text-ink">
+      <p className="font-semibold">{state.message}</p>
+      <div className="mt-3 flex flex-wrap gap-5 font-semibold text-green-dark underline">
+        <Link href="/login">Sign in</Link>
+        <Link href="/forgot-password">Reset password</Link>
+      </div>
+    </div> : state.message && <p className={state.ok ? ui.note : ui.warning} role="status">{state.message}</p>}
     <button type="submit" className={ui.primaryButton} disabled={pending}>{pending ? 'Please wait…' : 'Create account'}</button>
   </form>;
 }
 
 const pages = {
-  signup: { title: 'Create your account', description: 'Start organizing your graduate research and outreach.' },
-  login: { title: 'Welcome back', description: 'Sign in to continue your research.' },
-  verify: { title: 'Verify your email', description: 'Verify your email before signing in. Enter the six-digit code from your inbox.' },
+  signup: { title: 'Create your account', description: 'Save MSc programs, compare funding and track deadlines.' },
+  login: { title: 'Welcome back', description: 'Sign in to pick up your shortlist and application checklists.' },
+  verify: { title: 'Verify your email', description: 'Enter the six-digit code from your inbox to finish setting up your account. It expires in 15 minutes.' },
   forgot: { title: 'Reset your password', description: 'Request a code to reset your password.' },
   reset: { title: 'Reset your password', description: 'First verify the code sent to your email. Then choose a new password.' },
 } as const;
 
 export function AccountPage({ kind }: { kind: keyof typeof pages }) {
   const page = pages[kind];
-  return <main className="mx-auto w-full max-w-lg px-4 py-12 sm:py-20">
-    <Link className={ui.brand} href="/">GradReach</Link>
-    <section className={`${ui.panel} mt-6 p-6 sm:p-9`}>
-      <h1 className="mb-2 font-display text-3xl font-bold tracking-tight text-ink">{page.title}</h1>
+  return <main className="min-h-screen bg-paper pb-12">
+    <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-10">
+      <Link href="/" className="inline-flex items-center gap-2 font-display text-xl font-extrabold tracking-tight text-green-dark no-underline">
+        <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-green text-white">G</span>
+        GradReach
+      </Link>
+      <Link className="text-sm font-semibold text-green hover:underline" href="/">Home</Link>
+    </header>
+    <section className="mx-auto mt-4 max-w-lg px-4 sm:mt-12">
+      <div className="relative isolate overflow-hidden rounded-t-3xl bg-green-dark p-6 text-white sm:p-9">
+        <svg aria-hidden="true" className="absolute inset-y-0 right-0 -z-10 h-full" viewBox="0 0 160 130" fill="none">
+          {Array.from({length: 8}, (_,i) => <ellipse key={i} cx="164" cy="54" rx={36+i*10} ry={54+i*12} stroke="#8cc6a2" opacity=".25" transform="rotate(-35 164 54)"/>)}
+          <circle cx="118" cy="93" r="5" fill="#ffce84"/>
+        </svg>
+        <h1 className="max-w-[85%] text-balance font-display text-3xl font-bold leading-tight tracking-tight sm:text-4xl">{page.title}</h1>
+      </div>
+      <div className="rounded-b-3xl border border-line bg-white p-6 shadow-soft sm:p-9">
       {kind !== 'forgot' && kind !== 'reset' && <p className="mb-6 text-sm leading-6 text-muted">{page.description}</p>}
       <AccountForm kind={kind}/>
-      <nav aria-label="Account links" className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+      <nav aria-label="Account links" className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-5 text-sm">
         {kind !== 'login' && <Link className="font-semibold text-green underline" href="/login">Sign in</Link>}
         {kind !== 'signup' && <Link className="font-semibold text-green underline" href="/signup">Create account</Link>}
         {kind === 'login' && <Link className="font-semibold text-green underline" href="/forgot-password">Forgot password?</Link>}
         {kind === 'signup' && <Link className="font-semibold text-green underline" href="/verify-email">Verify email</Link>}
         {kind === 'login' && <Link className="font-semibold text-green underline" href="/verify-email">Verify email</Link>}
       </nav>
+      </div>
     </section>
   </main>;
 }

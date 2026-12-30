@@ -112,3 +112,31 @@ test('network errors and untrusted provider fields never leak their contents to 
     assert.doesNotMatch(output, /recipient@example\.test|012345|private-key|secret/);
   }
 });
+
+test('403 validation hints identify only known restrictions and never expose the message', async (t) => {
+  const original = process.env;
+  const originalFetch = globalThis.fetch;
+  const originalError = console.error;
+  const logs: unknown[][] = [];
+  t.after(() => { process.env = original; globalThis.fetch = originalFetch; console.error = originalError; });
+  process.env = { ...original, NODE_ENV: 'production', RESEND_API_KEY: 'private-key', AUTH_MAIL_FROM: 'sender@example.test' };
+  console.error = (...args) => { logs.push(args); };
+  for (const [message, hint] of [
+    ['You can only send testing emails to your own email address (person@example.test).', 'sandbox_recipient'],
+    ['The private.example domain is not verified.', 'sender_domain_unverified'],
+    ['Contact person@example.test regarding private-key 012345', 'unknown'],
+  ] as const) {
+    globalThis.fetch = async () => Response.json({ name: 'validation_error', message }, { status: 403 });
+    await assert.rejects(accountMailer().sendCode('person@example.test', '012345', 'verify'), /Email delivery unavailable/);
+    const output = logs.pop();
+    assert.deepEqual(output?.slice(1), ['delivery_forbidden', 403, 'validation_error', hint]);
+    assert.doesNotMatch(JSON.stringify(output), /private|person|@|012345/);
+  }
+});
+
+test('unconfigured development mail fails closed instead of providing a console PIN sender', (t) => {
+  const original = process.env;
+  t.after(() => { process.env = original; });
+  process.env = { ...original, NODE_ENV: 'development', RESEND_API_KEY: '', AUTH_MAIL_FROM: '', EMAIL_FROM: '' };
+  assert.throws(accountMailer, /Email delivery unavailable/);
+});
