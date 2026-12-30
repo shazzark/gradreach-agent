@@ -1,3 +1,4 @@
+import { SearchWithBackup } from '../src/infrastructure/search-provider.ts';
 import { opportunityElapsed, opportunityRunSummary } from '../src/web/opportunity-run-summary.ts';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -178,4 +179,25 @@ test('a successful empty opportunity search is distinct from partial provider fa
   });
   assert.match(opportunityRunSummary(await run()), /No results came back/);
   assert.equal(opportunityRunSummary(await run()), 'Some searches failed. Try again later.');
+});
+
+test('funding and program fallback requires a second reservation and never exceeds the daily limit', async () => {
+  for (const available of [1, 2]) {
+    let reservations = 0;
+    const calls: string[] = [];
+    const provider = new SearchWithBackup({
+      async search() { calls.push('gemini'); throw new Error('sensitive upstream message'); },
+    }, {
+      async search() { calls.push('brave'); return []; },
+    });
+    const { repositories } = harness(provider);
+    repositories.discoverySchedule.reserveSearch = async () => ++reservations <= available;
+    const run = await runOpportunityDiscovery({ repositories, provider, profile,
+      requestId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' });
+    assert.deepEqual(calls, ['gemini', 'brave'].slice(0, available));
+    assert.equal(run.counts.searches, available);
+    assert.equal(run.sources[0]?.counts.searches, available);
+    assert.ok(run.stopReasons.includes('budget_exhausted'));
+    assert.doesNotMatch(JSON.stringify(run), /sensitive/);
+  }
 });

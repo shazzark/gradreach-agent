@@ -1,3 +1,4 @@
+import { searchConfigured } from '../../../src/infrastructure/search-provider.ts';
 import { randomUUID } from 'node:crypto';
 import { withOwnerData } from '../../../src/web/owner-data.ts';
 import { loadMatchFeed } from '../../../src/web/journey-model.ts';
@@ -10,5 +11,5 @@ export default async function Workspace({ searchParams }: { searchParams: Promis
   const selected = feed.items.find(item => !item.rejected && item.id === match);
   return <Journey key={JSON.stringify([view, selected?.id])} view={view === 'saved' || view === 'applications' ? view : 'find'}
     {...feed} selected={selected?.id ?? ''} requestId={randomUUID()}
-    configured={Boolean(process.env.SEARCH_PROVIDER_API_KEY?.trim())} today={new Date().toISOString().slice(0, 10)}/>;
+    configured={searchConfigured()} today={new Date().toISOString().slice(0, 10)}/>;
 }

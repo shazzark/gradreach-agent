@@ -16,13 +16,13 @@ The baseline is main at `6071182`. Phase 13 is in progress. Phases 14–17 are p
 | 9 · Scheduled discovery | Gated account worker implemented separately. Web-only Fly startup launches no workers. Hosted operation is unverified. |
 | 10 · Live updates | Reopen for accounts. The historical Socket.IO implementation is absent. Manual professor search refreshes every three seconds while active. The in-process event bus cannot reach another process. |
 | 11 · Opportunities | Manual MSc, scholarship and graduate searches, source review, short application instructions, saved matches and resumable checklists exist. Full application guidance is incomplete. |
-| 12 · Provider adapters | Brave implemented. Reddit and Quora remain placeholders pending approved access. |
+| 12 · Provider adapters | Gemini with Google Search and Brave implemented in Phase 13B. Reddit and Quora remain placeholders pending approved access. |
 
 PRs #17–23 also added mail diagnostics, verification and recovery improvements, the applicant journey, error pages, compiled startup and public indexing. See the [gap audit](spec-gap-audit.md) and [Fly checks](deployment-fly.md). Confirm the deployed version separately.
 
 ## Phase 13 · Establish a reliable search baseline
 
-See the [Phase 13 fixture report and live checklist](phase-13-search-reliability.md).
+Phase 13B adds Gemini-first discovery with Brave backup. Phase 15 evaluates classification separately. See the [Phase 13 fixture report and live checklist](phase-13-search-reliability.md).
 
 Use synthetic accounts and fixture providers first. Trace a professor run and a program/funding run from profile preferences through source checks, review, saving, reload and checklist updates. Record counts, rejection reasons, elapsed time and duplicate handling. Verify one explicitly authorized live search per workflow only with provider access and available budget. Brave has separate quotas and billing from Gemini.
 

@@ -10,7 +10,7 @@ import { ui } from './ui-classes.ts';
 import { manualSearchDisabledReason } from './manual-web-search-view.ts';
 
 const messages: Partial<Record<JobProgressEvent['stage'], string>> = {
-  starting: 'Preparing search', searching: 'Searching Brave', fetching_pages: 'Fetching pages and extracting evidence',
+  starting: 'Preparing search', searching: 'Searching the web', fetching_pages: 'Fetching pages and extracting evidence',
   saving_candidates: 'Saving leads for review', persisting_checks: 'Saving evidence checks',
   completed: 'Search complete', failed: 'Search stopped',
 };
@@ -95,7 +95,7 @@ export function SearchSummaryCard({ run, unverifiedCount, reviewCount }: { run: 
   return <article className={`${ui.panel} ${ui.section}`} aria-label="Search summary">
     <div className={ui.cardTopline}><h2 className={ui.sectionTitle}>Search summary</h2><span className={ui.status}>{run.state}</span></div>
     <p className="text-sm"><strong>{run.country ?? 'Country unavailable'}</strong> · {run.mode ?? 'allowlist'} · <time dateTime={run.startedAt}>{run.startedAt}</time></p>
-    <p className="text-sm text-muted">Brave queries {run.counts.searches} · Pages fetched {run.counts.pageFetches ?? 0} · Results scanned {run.counts.results}</p>
+    <p className="text-sm text-muted">Search requests {run.counts.searches} · Pages fetched {run.counts.pageFetches ?? 0} · Results scanned {run.counts.results}</p>
     <p className="text-sm text-muted">New leads {run.counts.saved} · Confirmed professors {run.counts.professorsSaved ?? 0} · Human review {reviewCount ?? 'unavailable'} · Unverified hosts {unverifiedCount ?? 'unavailable'} · Duplicates {run.counts.duplicates} · Fetch failures {run.counts.fetchFailures} · Provider errors {providerStatus}</p>
     {errors.length > 0 && <p className={ui.warning}>Failure codes: {[...new Set(errors)].join(', ')}</p>}
     <Link href={`/discovery/runs/${encodeURIComponent(run.id)}`} className={ui.primaryButton}>View Search Details</Link>

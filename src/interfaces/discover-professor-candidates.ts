@@ -1,3 +1,4 @@
+import { createSearchProvider } from '../infrastructure/search-provider.ts';
 import '../infrastructure/local-env.ts';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -12,7 +13,7 @@ import {
 } from '../application/research-discovery.ts';
 import { OFFICIAL_HOSTS_BY_REGION } from '../config/official-host-allowlist.ts';
 import { appendPhase3ResultDiagnostic, storedDiscoveryResultDiagnostic, type Phase3ResultDiagnostic } from '../infrastructure/phase3-pilot-diagnostics.ts';
-import { BraveSearchProvider, isVerifiedBraveCountryCode, type SearchProvider } from '../infrastructure/brave-search-provider.ts';
+import { isVerifiedBraveCountryCode, type SearchProvider } from '../infrastructure/brave-search-provider.ts';
 import { connectMongoStorage } from '../infrastructure/mongo-storage.ts';
 import { safeFailureRecord, SanitizedIntegrationError } from '../infrastructure/sanitized-failure.ts';
 import { prepareSavedProfessorEvidence } from '../application/professor-research-evidence.ts';
@@ -101,7 +102,7 @@ export async function runDiscoveryPilot(region: DiscoveryRegion, input: Discover
         await storage.repositories.candidates.save(candidate);
       },
     };
-    const baseProvider = input.provider ?? new BraveSearchProvider();
+    const baseProvider = input.provider ?? createSearchProvider();
     const provider: SearchProvider = {
       async search(query, options) {
         onStage('brave_search');

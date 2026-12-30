@@ -1,10 +1,11 @@
+import { createSearchProvider } from '../infrastructure/search-provider.ts';
 import '../infrastructure/local-env.ts';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { runAutomaticDiscovery } from '../application/automatic-discovery.ts';
 import { OFFICIAL_HOSTS_BY_REGION } from '../config/official-host-allowlist.ts';
 import { fetchOfficialPage } from '../application/research-discovery.ts';
-import { BraveSearchProvider } from '../infrastructure/brave-search-provider.ts';
+
 import { MongoClient } from 'mongodb';
 import { connectUserMongoStorage } from '../infrastructure/mongo-storage.ts';
 import { pulseSchedulerHeartbeat } from './scheduler-heartbeat-pulse.ts';
@@ -69,7 +70,7 @@ export async function runDiscoverySchedulerCycle(
           },
           configuredCountries: profile.applicant.target.countries,
           verifiedCountries: Object.keys(OFFICIAL_HOSTS_BY_REGION),
-          provider: new BraveSearchProvider(),
+          provider: createSearchProvider(),
           officialHostsByRegion: hosts,
           countryCodesByRegion: COUNTRY_CODES,
           fetchPage: (url, allowed, openWeb) => fetchOfficialPage(url, allowed, fetch, undefined, openWeb),

@@ -1,3 +1,4 @@
+import { createSearchProvider } from '../infrastructure/search-provider.ts';
 import '../infrastructure/local-env.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -9,7 +10,7 @@ import { OFFICIAL_HOSTS_BY_REGION, OFFICIAL_INSTITUTION_BY_REGION } from '../con
 import type { ProfessorCandidate } from '../domain/outreach-queue.ts';
 import { connectMongoStorage } from '../infrastructure/mongo-storage.ts';
 import { COUNTRY_CODES_BY_REGION, requestedDiscoveryRegion, type DiscoveryRegion } from './discover-professor-candidates.ts';
-import { BraveSearchProvider, type SearchProvider } from '../infrastructure/brave-search-provider.ts';
+import { type SearchProvider } from '../infrastructure/brave-search-provider.ts';
 import { safeFailureRecord } from '../infrastructure/sanitized-failure.ts';
 import type { ApplicantProfile } from '../domain/applicant-profile.ts';
 
@@ -175,7 +176,7 @@ export async function runDiscoveryPreview(region: DiscoveryRegion, input: Discov
     let failureCode: string | undefined;
     const coverageStopReasons = new Set<string>();
     const rateLimitState = input.rateLimitState ?? { lastRequestAt: 0 };
-    const baseProvider = input.provider ?? new BraveSearchProvider();
+    const baseProvider = input.provider ?? createSearchProvider();
     try {
       const result = await discoverProfessorCandidates({
         profile,

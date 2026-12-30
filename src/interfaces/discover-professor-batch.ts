@@ -1,3 +1,4 @@
+import { createSearchProvider } from '../infrastructure/search-provider.ts';
 import '../infrastructure/local-env.ts';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -7,7 +8,7 @@ import { persistPreparedProfessorEvidence, prepareSavedProfessorEvidence } from 
 import { nextVerifiedTargetCountries } from '../domain/discovery-country-coverage.ts';
 import { OFFICIAL_HOSTS_BY_REGION } from '../config/official-host-allowlist.ts';
 import { COUNTRY_CODES_BY_REGION } from './discover-professor-candidates.ts';
-import { BraveSearchProvider, isVerifiedBraveCountryCode, type SearchOptions, type SearchProvider } from '../infrastructure/brave-search-provider.ts';
+import { isVerifiedBraveCountryCode, type SearchOptions, type SearchProvider } from '../infrastructure/brave-search-provider.ts';
 import { connectMongoStorage } from '../infrastructure/mongo-storage.ts';
 import { appendPhase3ResultDiagnostic } from '../infrastructure/phase3-pilot-diagnostics.ts';
 import { safeFailureRecord } from '../infrastructure/sanitized-failure.ts';
@@ -76,7 +77,7 @@ export async function runFiveCountryProfessorBatch(options: DiscoveryBatchOption
     const existingIds = new Set(existing.map((candidate) => candidate.id));
     const attemptedCountries: string[] = [];
     const searchFailures: Array<{ country: string; kind: string; providerStatus: 'rate_limited' | 'error'; statusCode?: number; braveErrorCode?: string }> = [];
-    const baseProvider = new BraveSearchProvider();
+    const baseProvider = createSearchProvider();
     const provider: SearchProvider = {
       async search(query: string, options?: SearchOptions) {
         const country = options?.region;

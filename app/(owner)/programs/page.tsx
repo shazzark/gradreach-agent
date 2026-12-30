@@ -1,3 +1,4 @@
+import { searchConfigured } from '../../../src/infrastructure/search-provider.ts';
 import { opportunityElapsed, opportunityRunSummary } from '../../../src/web/opportunity-run-summary.ts';
 import { ResearchHeading } from '../../../src/web/research-heading.tsx';
 import type { Metadata } from 'next';
@@ -21,7 +22,7 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
   ]);
   const selectedRun = query.state === 'discovered' ? opportunityRuns.find(run => run.id === query.run) : undefined;
   const configured = profile.applicant.target.countries;
-  const providerReady = Boolean(process.env.SEARCH_PROVIDER_API_KEY?.trim());
+  const providerReady = searchConfigured();
   const linkedMscPages = linkedMscProgramEvidence(candidates);
   // Saved assessments are historical. Current eligibility depends on the latest profile and time.
   const latest = new Map(programs.filter(program => program.reviewStatus === 'approved' &&
