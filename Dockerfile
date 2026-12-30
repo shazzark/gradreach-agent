@@ -6,10 +6,10 @@ WORKDIR /app
 
 FROM base AS build
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --include=dev
 COPY . .
 # The repository may not contain public assets yet.
-RUN mkdir -p public && npm run build && rm -rf .next/cache
+RUN mkdir -p public && npm run build && npm run build:server && test -f dist/interfaces/web-server.js && rm -rf .next/cache
 
 FROM base AS production-dependencies
 COPY package.json package-lock.json ./
@@ -22,6 +22,7 @@ COPY --from=production-dependencies --chown=node:node /app/node_modules ./node_m
 COPY --from=build --chown=node:node /app/package.json /app/next.config.ts ./
 COPY --from=build --chown=node:node /app/.next ./.next
 COPY --from=build --chown=node:node /app/public ./public
+COPY --from=build --chown=node:node /app/dist ./dist
 USER node
 EXPOSE 3000
-CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0"]
+CMD ["node", "dist/interfaces/web-server.js"]
