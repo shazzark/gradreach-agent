@@ -1,3 +1,4 @@
+import { matchPriority } from './match-priority.ts';
 import { applicationGuidance } from './application-guidance.ts';
 import { createEmptyApplicantProfile, isApplicantProfileIncomplete, type ApplicantProfile } from '../domain/applicant-profile.ts';
 import { assessOpportunityFit, type ProgramRecord } from '../domain/program-assessment.ts';
@@ -13,7 +14,7 @@ export const tasks = [
 ] as const;
 export const labels = { msc_program: 'MSc', scholarship: 'Scholarship', company_graduate_program: 'Graduate scheme' };
 
-export function matchItem(program: ProgramRecord, profile: ApplicantProfile) {
+export function matchItem(program: ProgramRecord, profile: ApplicantProfile, now = new Date()) {
   const fit = assessOpportunityFit(program, profile);
   const target = profile.applicant.target;
   const interests = matchingResearchInterests(program.sourceEvidence?.excerpt ?? '', target.researchInterests);
@@ -39,6 +40,7 @@ export function matchItem(program: ProgramRecord, profile: ApplicantProfile) {
       : fieldMatch ? 'Matches your preferred field. Check the entry requirements.'
       : country ? 'In one of your preferred countries. Check the entry requirements.'
       : 'Compare the requirements with your profile before applying.',
+    priority: matchPriority(program, profile, now, fit.outcome === 'not_a_fit'),
     rank: fit.outcome === 'not_a_fit' ? 4 : interests.length ? 0 : fieldMatch ? 1 : country ? 2 : 3,
     rejected: program.reviewStatus === 'rejected',
   };
@@ -46,13 +48,21 @@ export function matchItem(program: ProgramRecord, profile: ApplicantProfile) {
 
 export type Match = ReturnType<typeof matchItem>;
 
+export function compareMatches(a: Match, b: Match) {
+  return a.priority.group - b.priority.group || a.rank - b.rank ||
+    b.interests.length - a.interests.length || a.priority.gaps.length - b.priority.gaps.length ||
+    b.priority.strengths.length - a.priority.strengths.length ||
+    (a.date || 'z').localeCompare(b.date || 'z') || a.id.localeCompare(b.id);
+}
+
 export async function loadMatchFeed(repositories: Pick<GradReachRepositories, 'profiles' | 'opportunities' | 'journey'>) {
   const [saved, programs, progress] = await Promise.all([
     repositories.profiles.get('primary'), repositories.opportunities.list(), repositories.journey.list(),
   ]);
   const profile = saved ?? createEmptyApplicantProfile();
   const { fields, countries, researchInterests } = profile.applicant.target;
-  return { items: programs.map(program => matchItem(program, profile)), progress,
+  const now = new Date();
+  return { items: programs.map(program => matchItem(program, profile, now)), progress,
     setup: isApplicantProfileIncomplete(saved), fields, countries, interests: researchInterests };
 }
 

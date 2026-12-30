@@ -7,7 +7,7 @@ import { updateJourney } from './journey-actions.ts';
 import { ui } from './ui-classes.ts';
 
 import { discoverOpportunitiesAction } from '../../app/actions.ts';
-import { applicationHandoff, labels, tasks, type Match } from './journey-model.ts';
+import { applicationHandoff, compareMatches, labels, tasks, type Match } from './journey-model.ts';
 import { OpportunitySearchButton } from './live-updates.tsx';
 
 type Props = {
@@ -54,7 +54,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
     if (dated && (!item.date || item.date.slice(0,10) < today)) return false;
     const text = [item.name, item.institution, item.field, item.country, labels[item.kind], ...item.interests, item.funding ? 'funding scholarship' : ''].join(' ').toLowerCase();
     return words.every(word => text.includes(word));
-  }).sort((a,b) => (view === 'find' ? a.rank - b.rank : 0) ||
+  }).sort((a,b) => (view === 'find' ? compareMatches(a, b) : 0) ||
     (a.date || 'z').localeCompare(b.date || 'z'));
   const completed = rows.find(item => applicationHandoff(item, records.get(item.id), today));
   const active = completed ?? rows.find(item => !item.rejected && records.get(item.id)?.started)
@@ -63,6 +63,9 @@ export function Journey({ selected, requestId, interests, configured, items, pro
   const handoff = active && applicationHandoff(active, next, today);
   const action = next?.started ? tasks.find(([key]) => !next.done.includes(key))?.[1] :
     next?.done.length ? 'Resume your checklist' : 'Start a checklist';
+  const caution = active && !next?.started && (active.unverified
+    ? 'Verify the source with the institution before starting.'
+    : active.priority.gaps[0]);
   const needsTargets = !countries.length || !interests.length;
   const chip = 'min-w-0 max-w-full break-words rounded-full border border-line px-4 py-2 text-sm font-semibold bg-white hover:border-green aria-pressed:bg-green-dark aria-pressed:text-white';
   const clear = () => { setFocus(''); setQuery(''); setDegree(false); setFunding(false); setCountry(''); setDated(false); };
@@ -125,6 +128,11 @@ export function Journey({ selected, requestId, interests, configured, items, pro
             {filtered && <button className="px-2 text-sm text-green underline" onClick={clear}>{focus ? 'Show all opportunities' : 'Clear filters'}</button>}
           </div>
         </div>}
+        {view === 'find' && rows.length > 0 && <details className="my-2 text-sm text-muted">
+          <summary className="cursor-pointer font-semibold text-green">How matches are ordered</summary>
+          <p className="mt-2">Reviewed options with no known gaps come first. Within each group, we compare research interests, field, country and confirmed requirements. Missing evidence stays unknown. Order does not predict admission or funding.</p>
+          <Link href="/profile" className="inline-block py-2 text-green underline">Edit matching preferences</Link>
+        </details>}
         <p className="mb-5 mt-1 text-sm text-muted" aria-live="polite">{rows.length} {rows.length === 1 ? 'opportunity' : 'opportunities'}{filtered ? ' matching your filters' : ''}</p>
         {!rows.length && <div className={ui.panel}>
           <h3 className={ui.sectionTitle}>{filtered ? 'No matches for these filters' : view === 'find' ? 'Find your first opportunity' : view === 'saved' ? 'Save a match to revisit it here' : 'Start a checklist from a match'}</h3>
@@ -155,6 +163,17 @@ export function Journey({ selected, requestId, interests, configured, items, pro
             {!item.unverified && !item.rejected && item.kind !== 'company_graduate_program' &&
               <a href={`/programs#program-${encodeURIComponent(item.id)}`} className="text-sm font-semibold text-green underline">Review requirements and funding →</a>}
             <p className="my-4 border-l-2 border-green pl-3 text-sm">{item.rejected ? 'Rejected during review.' : item.reason}</p>
+            {!item.rejected && !item.unverified && item.kind !== 'company_graduate_program' &&
+              <section className="my-3 space-y-2 rounded-xl border border-line p-4 text-sm">
+                <h4 className="font-semibold">{item.priority.checked ? 'Your profile comparison' : 'Needs source review'}</h4>
+                {!item.priority.checked && <p>Review the official evidence to check your qualifications.</p>}
+                {item.priority.gaps.length > 0 && <ul className="list-disc space-y-1 pl-5 text-amber-900">
+                  {item.priority.gaps.map(gap => <li key={gap}>{gap}</li>)}
+                </ul>}
+                {item.priority.strengths.length > 0 && <p className="text-green-dark">{item.priority.strengths.join(' ')}</p>}
+                {item.priority.unknown.length > 0 && <p className="text-muted">Still to confirm · {item.priority.unknown.join(', ')}</p>}
+                {item.priority.checked && <p className="text-xs text-muted">Main source checked {item.priority.checked}</p>}
+              </section>}
             {!item.unverified && <ApplicationSteps instructions={item.instructions} documents={item.documents} quotedRoute={item.quotedRoute}/>}
             {entry?.started && <fieldset disabled={pending || item.rejected} className="grid gap-2 rounded-xl bg-paper p-4 text-sm">
               <legend className="px-1 font-semibold text-green-dark">{entry.done.length === tasks.length ? 'Checklist complete' : entry.done.length + ' of ' + tasks.length + ' steps complete'}</legend>
@@ -182,12 +201,14 @@ export function Journey({ selected, requestId, interests, configured, items, pro
       </section>
       <aside className="rounded-2xl bg-green-dark p-6 text-white lg:sticky lg:top-24">
         <h2 className="text-sm font-semibold text-emerald-200">Next best step</h2>
-        <p className="my-4 break-words text-2xl font-bold leading-tight">{handoff?.title ?? (active ? action : filtered ? 'Try a different filter' :
+        <p className="my-4 break-words text-2xl font-bold leading-tight">{handoff?.title ?? (caution ? 'Check this before starting' : active ? action : filtered ? 'Try a different filter' :
           needsTargets ? 'Add your study goals' : 'Find new matches')}</p>
         {active && <p className="mb-4 break-words text-sm text-emerald-50">{active.name}</p>}
+        {caution && <p className="mb-4 text-sm">{caution}</p>}
         {handoff && <p className="mb-4 text-sm">{handoff.detail}</p>}
         {filtered && !active ? <button className={ui.secondaryButton} onClick={clear}>Clear filters</button> :
           handoff ? <a className={ui.secondaryButton} href={handoff.href} rel="noreferrer">{handoff.label}</a> :
+          active && caution ? <a className={ui.secondaryButton} href={active.unverified ? '#match-' + encodeURIComponent(active.id) : '/programs#program-' + encodeURIComponent(active.id)}>Review evidence</a> :
           active && !next?.started ? <button className={ui.secondaryButton} disabled={pending}
             onClick={() => change(active.id, 'start')}>{action}</button> :
           active ? <a className={ui.secondaryButton} href={'#match-' + encodeURIComponent(active.id)}>Open checklist</a> :

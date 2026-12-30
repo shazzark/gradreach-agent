@@ -25,7 +25,7 @@ Confirmation is an operator assertion. The CLI cannot verify billing. Only synth
 - **15A** Compare live results against the same fixtures. Expand to held-out MSc, professor and scholarship evidence. Require zero unsupported accepted claims and better coverage before rollout. Add shared project and account reservations and scoped caching before any multi-user pilot.
 - [**15B**](phase-15b-academic-profile.md) Capture academic background, grading scale, intake, language, funding needs and study preferences privately.
 - [**15C**](phase-15c-eligibility.md) Compare eligibility and funding from dated sources. Distinguish met, unmet and unknown requirements.
-- **15D** Explain ranked matches without predicting admission.
+- [**15D**](phase-15d-match-ranking.md) Explain ranked matches without predicting admission.
 - **15E** Recheck aging evidence and recover interrupted jobs.
 - **16** Build a cited assistant with optional background research.
 - **17** Compare accuracy, scholarship classification, recommendation errors, citation quality, cost and latency on held-out data. Follow the [consent and training decision](realtime-and-ai-roadmap.md#phase-17--decide-whether-to-fine-tune).
