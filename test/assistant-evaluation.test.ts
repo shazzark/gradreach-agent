@@ -44,3 +44,30 @@ test('rejects partial, duplicated, incompatible and invalid cost reports without
   }
   assert.equal(score({ ...batch, costUsd: null }).costUsd, null);
 });
+
+test('optional Gemini comparison is gated, blind, bounded and reserves before dispatch', async t => {
+  const { compareGemini } = await import('../evaluation/gemini.ts');
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'gr-compare-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const local = await runLocal();
+  let calls = 0;
+  const request: typeof fetch = async (_, init) => {
+    calls++;
+    assert.equal(init?.redirect, 'error');
+    assert.doesNotMatch(String(init?.body), /fixture-key|Citizenship:Met|private@example/);
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(local.predictions) }] } }],
+      usageMetadata: { totalTokenCount: 100 } });
+  };
+  const env = { NODE_ENV: 'test' as const, GEMINI_SEARCH_API_KEY: 'fixture-key', GEMINI_SEARCH_MODEL: 'gemini-test' };
+  await assert.rejects(compareGemini(env, dir, request));
+  const enabled = { ...env, GRADREACH_FREE_PILOT_CONFIRMED: 'true' };
+  const result = await compareGemini(enabled, dir, request);
+  assert.equal(result.correct, 14);
+  assert.equal(result.totalTokens, 100);
+  assert.equal(result.costUsd, null);
+  await assert.rejects(compareGemini(enabled, dir, request));
+  assert.equal(calls, 1);
+});

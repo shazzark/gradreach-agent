@@ -101,3 +101,7 @@ After a search, open **Programs → Extract program, professor and scholarship d
 - These are unreviewed records. Existing eligibility, approval and sending checks remain separate.
 
 See [Phase 15A extraction and recovery](docs/phase-15a-structured-extraction.md) for configuration, recovery and acceptance checks.
+
+## Evaluate Ask GradReach
+
+Run `npm run eval:assistant` for the offline synthetic regression suite. See [Phase 17](docs/phase-17-evaluation.md) for the scoring rules, optional Gemini comparison and decision to defer fine-tuning.
