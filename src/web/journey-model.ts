@@ -3,7 +3,7 @@ import { applicationGuidance } from './application-guidance.ts';
 import { createEmptyApplicantProfile, isApplicantProfileIncomplete, type ApplicantProfile } from '../domain/applicant-profile.ts';
 import { assessOpportunityFit, type ProgramRecord } from '../domain/program-assessment.ts';
 import { matchingResearchInterests } from '../domain/research-interest-match.ts';
-import type { GradReachRepositories } from '../infrastructure/mongo-storage.ts';
+import type { GradReachRepositories, JourneyItem } from '../infrastructure/mongo-storage.ts';
 import { safeOfficialSourceUrl } from './safe-source-url.ts';
 
 export const tasks = [
@@ -67,8 +67,8 @@ export async function loadMatchFeed(repositories: Pick<GradReachRepositories, 'p
 }
 
 /** Completing preparation never records a submission or implies that a portal is open. */
-export function applicationHandoff(item: Match, entry: { started: boolean; done: string[] } | undefined, today: string) {
-  if (item.rejected || !entry?.started || !tasks.every(([key]) => entry.done.includes(key))) return null;
+export function applicationHandoff(item: Match, entry: Pick<JourneyItem, 'started' | 'done' | 'plan'> | undefined, today: string) {
+  if (item.rejected || !entry?.started || (entry.plan && entry.plan.stage !== 'preparing') || !tasks.every(([key]) => entry.done.includes(key))) return null;
   if (item.unverified) return {
     title: 'Verify with the institution', href: item.source || '/programs', label: 'Check source',
     detail: 'Confirm this opportunity independently with the institution. Do not send documents or payments through an unverified page.',

@@ -4,6 +4,9 @@ import { ApplicationSteps } from './application-steps.tsx';
 import { AskGradReach } from './ask-gradreach.tsx';
 import Link from 'next/link';
 import { useOptimistic, useState, useTransition } from 'react';
+import { JourneyPlanner } from './journey-planner.tsx';
+import { applicationStages, planReminder } from '../domain/application-plan.ts';
+import type { JourneyItem } from '../infrastructure/mongo-storage.ts';
 import { updateJourney } from './journey-actions.ts';
 import { ui } from './ui-classes.ts';
 
@@ -12,7 +15,7 @@ import { applicationHandoff, compareMatches, labels, tasks, type Match } from '.
 import { OpportunitySearchButton } from './live-updates.tsx';
 
 type Props = {
-  selected: string; requestId: string; interests: string[]; configured: boolean; items: Match[]; progress: { id: string; saved: boolean; started: boolean; done: string[] }[];
+  selected: string; requestId: string; interests: string[]; configured: boolean; items: Match[]; progress: JourneyItem[];
   view: 'find' | 'saved' | 'applications'; setup: boolean; fields: string[]; countries: string[]; today: string;
 };
 
@@ -22,6 +25,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
   const [degree, setDegree] = useState(false);
   const [funding, setFunding] = useState(false);
   const [country, setCountry] = useState('');
+  const [stage, setStage] = useState('');
   const [dated, setDated] = useState(false);
   const [pending, start] = useTransition();
   const [error, setError] = useState('');
@@ -42,13 +46,14 @@ export function Journey({ selected, requestId, interests, configured, items, pro
   }
   const records = new Map(optimistic.map(p => [p.id, p]));
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const filtered = Boolean(focus || words.length || country || degree || funding || dated);
+  const filtered = Boolean(focus || words.length || country || degree || funding || dated || stage);
   const available = items.filter(item => {
     const entry = records.get(item.id);
     return view === 'saved' ? entry?.saved : view === 'applications' ? entry?.started : !item.rejected;
   });
   const rows = available.filter(item => {
     if (focus && item.id !== focus) return false;
+    if (stage && (records.get(item.id)?.plan?.stage ?? 'preparing') !== stage) return false;
     if (degree && item.kind !== 'msc_program') return false;
     if (funding && !item.funding && item.kind !== 'scholarship') return false;
     if (country && item.country !== country) return false;
@@ -56,20 +61,24 @@ export function Journey({ selected, requestId, interests, configured, items, pro
     const text = [item.name, item.institution, item.field, item.country, labels[item.kind], ...item.interests, item.funding ? 'funding scholarship' : ''].join(' ').toLowerCase();
     return words.every(word => text.includes(word));
   }).sort((a,b) => (view === 'find' ? compareMatches(a, b) : 0) ||
+    (view === 'applications' ? (records.get(a.id)?.plan?.target || 'z').localeCompare(records.get(b.id)?.plan?.target || 'z') : 0) ||
     (a.date || 'z').localeCompare(b.date || 'z'));
   const completed = rows.find(item => applicationHandoff(item, records.get(item.id), today));
-  const active = completed ?? rows.find(item => !item.rejected && records.get(item.id)?.started)
+  const planned = view === 'applications' && rows.find(item => !item.rejected && records.get(item.id)?.plan?.target);
+  const active = (planned || completed) ?? rows.find(item => !item.rejected && records.get(item.id)?.started)
     ?? rows.find(item => !item.rejected);
   const next = active && records.get(active.id);
-  const handoff = active && applicationHandoff(active, next, today);
-  const action = next?.started ? tasks.find(([key]) => !next.done.includes(key))?.[1] :
+  const reminder = next?.started && next.plan && (next.plan.stage !== 'preparing' || next.plan.nextStep || next.plan.target)
+    ? planReminder(next.plan, today) : null;
+  const handoff = active && !reminder ? applicationHandoff(active, next, today) : null;
+  const action = reminder ? reminder.step : next?.started ? tasks.find(([key]) => !next.done.includes(key))?.[1] :
     next?.done.length ? 'Resume your checklist' : 'Start a checklist';
   const caution = active && !next?.started && (active.unverified || active.priority.stale
     ? 'Verify the source with the institution before starting.'
     : active.priority.gaps[0]);
   const needsTargets = !countries.length || !interests.length;
   const chip = 'min-w-0 max-w-full break-words rounded-full border border-line px-4 py-2 text-sm font-semibold bg-white hover:border-green aria-pressed:bg-green-dark aria-pressed:text-white';
-  const clear = () => { setFocus(''); setQuery(''); setDegree(false); setFunding(false); setCountry(''); setDated(false); };
+  const clear = () => { setFocus(''); setQuery(''); setDegree(false); setFunding(false); setCountry(''); setDated(false); setStage(''); };
   return <main className="mx-auto max-w-6xl py-8 sm:py-12">
     <section id="find-online" className="mb-7 scroll-mt-36">
       <p className={ui.eyebrow}>{view === 'find' ? 'Find matches' : view === 'saved' ? 'Your shortlist' : 'Application planner'}</p>
@@ -126,6 +135,10 @@ export function Journey({ selected, requestId, interests, configured, items, pro
               <option value="">All countries</option>
               {[...new Set([...countries,...items.map(i => i.country)])].filter(Boolean).map(c => <option key={c}>{c}</option>)}
             </select>
+            {view === 'applications' && <select className={chip} aria-label="Filter by application status" value={stage} onChange={e => setStage(e.target.value)}>
+              <option value="">All statuses</option>
+              {Object.entries(applicationStages).map(([value, [label]]) => <option key={value} value={value}>{label}</option>)}
+            </select>}
             <button className={chip} aria-pressed={dated} onClick={() => setDated(!dated)}>Upcoming deadlines</button>
             {filtered && <button className="px-2 text-sm text-green underline" onClick={clear}>{focus ? 'Show all opportunities' : 'Clear filters'}</button>}
           </div>
@@ -177,6 +190,11 @@ export function Journey({ selected, requestId, interests, configured, items, pro
                 {item.priority.checked && <p className="text-xs text-muted">Main source checked {item.priority.checked}</p>}
               </section>}
             {!item.unverified && <ApplicationSteps instructions={item.instructions} documents={item.documents} quotedRoute={item.quotedRoute}/>}
+            {entry?.started && !item.rejected && (view === 'applications'
+              ? <JourneyPlanner id={item.id} plan={entry.plan} today={today}/>
+              : <Link className="mb-3 inline-block font-semibold text-green underline" href={'/workspace?view=applications#match-' + encodeURIComponent(item.id)}>
+                {applicationStages[entry.plan?.stage ?? 'preparing'][0]} · Manage application →
+              </Link>)}
             {entry?.started && <fieldset disabled={pending || item.rejected} className="grid gap-2 rounded-xl bg-paper p-4 text-sm">
               <legend className="px-1 font-semibold text-green-dark">{entry.done.length === tasks.length ? 'Checklist complete' : entry.done.length + ' of ' + tasks.length + ' steps complete'}</legend>
               <progress className="h-2 w-full accent-green" aria-label="Checklist progress" value={entry.done.length} max={tasks.length}/>
@@ -190,7 +208,6 @@ export function Journey({ selected, requestId, interests, configured, items, pro
               <a href={ready.href} rel="noreferrer" className={ui.primaryButton}>{ready.label}</a>
             </div>}
             <div className={ui.actions}>
-              {entry?.started && view === 'saved' && <Link href={'/workspace?view=applications#match-' + encodeURIComponent(item.id)} className={ui.primaryButton}>Open application</Link>}
               {!item.rejected && !entry?.started && <button disabled={pending} onClick={() => change(item.id,'start')} className={ui.primaryButton}>{entry?.done.length ? 'Resume checklist' : 'Start checklist'}</button>}
               {entry?.started && <button className={ui.secondaryButton} disabled={pending}
                 onClick={() => change(item.id, 'pause')}>Pause checklist</button>}
@@ -206,6 +223,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
         <p className="my-4 break-words text-2xl font-bold leading-tight">{handoff?.title ?? (caution ? 'Check this before starting' : active ? action : filtered ? 'Try a different filter' :
           needsTargets ? 'Add your study goals' : 'Find new matches')}</p>
         {active && <p className="mb-4 break-words text-sm text-emerald-50">{active.name}</p>}
+        {reminder?.date && <p className="mb-4 text-sm">{reminder.date}</p>}
         {caution && <p className="mb-4 text-sm">{caution}</p>}
         {handoff && <p className="mb-4 text-sm">{handoff.detail}</p>}
         {filtered && !active ? <button className={ui.secondaryButton} onClick={clear}>Clear filters</button> :
@@ -213,7 +231,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
           active && caution ? <a className={ui.secondaryButton} href={active.unverified ? '#match-' + encodeURIComponent(active.id) : '/programs#program-' + encodeURIComponent(active.id)}>Review evidence</a> :
           active && !next?.started ? <button className={ui.secondaryButton} disabled={pending}
             onClick={() => change(active.id, 'start')}>{action}</button> :
-          active ? <a className={ui.secondaryButton} href={'#match-' + encodeURIComponent(active.id)}>Open checklist</a> :
+          active ? <a className={ui.secondaryButton} href={'#match-' + encodeURIComponent(active.id)}>{reminder ? 'View application' : 'Open checklist'}</a> :
           needsTargets ? <Link href="/profile#profile-2" className={ui.secondaryButton}>Edit profile</Link> :
           view !== 'find' ? <Link href="/workspace" className={ui.secondaryButton}>Find matches</Link> :
           configured ? <a href="#find-online" className={ui.secondaryButton}>Go to web search</a> :

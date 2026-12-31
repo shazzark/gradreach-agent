@@ -1,3 +1,4 @@
+import { planInput, type ApplicationPlan } from '../domain/application-plan.ts';
 import { UsageStore } from './usage.ts';
 import { ExtractionStore } from './extraction-store.ts';
 import { manualSearchLeaseMs } from '../domain/live-run.ts';
@@ -855,6 +856,7 @@ export class SchedulerHeartbeatRepository {
 }
 
 export interface JourneyItem {
+  plan?: ApplicationPlan;
   id: string;
   saved: boolean;
   started: boolean;
@@ -876,7 +878,20 @@ export class JourneyRepository {
 
   async list(): Promise<JourneyItem[]> {
     const records = await this.collection.find({ $or: [{ saved: true }, { started: true }] }).toArray();
-    return records.map(({ _id: id, saved, started, done }) => ({ id, saved, started, done }));
+    return records.map(({ _id: id, saved, started, done, plan }) => ({
+      id, saved, started, done, ...(plan ? { plan: planInput(plan) } : {}),
+    }));
+  }
+
+  async savePlan(id: string, input: unknown): Promise<boolean> {
+    if (typeof id !== 'string' || !id.trim() || id.length > 512) throw new Error('Opportunity unavailable');
+    const plan = planInput(input);
+    const program = await this.programs.get(id);
+    if (!program || program.reviewStatus === 'rejected') throw new Error('Opportunity unavailable');
+    const revision = plan.revision === 0 ? { $exists: false } : plan.revision;
+    const result = await this.collection.updateOne({ _id: id, started: true, 'plan.revision': revision },
+      { $set: { plan: { ...plan, revision: plan.revision + 1 } } });
+    return result.matchedCount === 1;
   }
 
   async update(id: string, operation: JourneyOperation, task?: string): Promise<void> {
