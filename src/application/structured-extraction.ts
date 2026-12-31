@@ -1,3 +1,5 @@
+import type { UsageMeter } from '../infrastructure/usage.ts';
+import { failureForHttpStatus } from '../infrastructure/sanitized-failure.ts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { MScProgram, Professor, Scholarship, PageRecords } from '../schemas/extraction.ts';
@@ -13,23 +15,34 @@ const schema = z.toJSONSchema(draft, { io: 'input' });
 type Page = { sourceUrl: string; fetchedAt: string; text: string };
 type Generate = (prompt: string) => Promise<string>;
 
-async function gemini(prompt: string): Promise<string> {
+export function createExtractionGenerator(usage: UsageMeter): Generate {
+  return prompt => gemini(prompt, usage);
+}
+
+async function gemini(prompt: string, usage?: UsageMeter): Promise<string> {
   const key = process.env.GEMINI_SEARCH_API_KEY?.trim();
   const model = process.env.GEMINI_SEARCH_MODEL?.trim() || 'gemini-3.5-flash';
   if (!key || !/^gemini-[a-z0-9.-]{1,93}$/.test(model)) throw new Error('Extraction configuration unavailable');
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
-    headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 8192 } }),
-  });
-  if (!response.ok) throw new Error('Extraction provider unavailable');
-  const result = await response.json().catch((error: unknown) => {
-    if (error instanceof SyntaxError) return null;
-    throw error;
-  });
-  const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-  return typeof text === 'string' ? text : '';
+  const generate = async (report: (metadata: unknown) => void) => {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
+      headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 8192 } }),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw failureForHttpStatus(response.status);
+    }
+    const result = await response.json().catch((error: unknown) => {
+      if (error instanceof SyntaxError) return null;
+      throw error;
+    });
+    report(result?.usageMetadata);
+    const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+    return typeof text === 'string' ? text : '';
+  };
+  return usage ? usage.measure('extraction', model, generate) : generate(() => {});
 }
 
 function grounded(data: z.infer<typeof draft>, page: Page): PageRecords {

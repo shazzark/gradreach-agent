@@ -63,8 +63,9 @@ export function WorkspaceNavigation() {
         </button>
         <div id="account-tools" hidden={!open} className="absolute right-0 top-full z-50 mt-2 max-h-[70dvh] w-64 overflow-auto rounded-2xl border border-line bg-white p-2 shadow-xl">
           <nav aria-label="Research tools and settings">
+            <Link href="/profile/usage" onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-ink no-underline hover:bg-paper">My usage</Link>
             {workspaceNavigation.filter(item => item.href !== '/workspace').map(({ href, label }) => {
-              const active = isWorkspaceNavigationActive(pathname, href);
+              const active = !pathname.startsWith("/profile/usage") && isWorkspaceNavigationActive(pathname, href);
               return <Link key={href} href={href} onClick={() => setOpen(false)} aria-current={active ? 'page' : undefined}
                 className="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-ink no-underline hover:bg-paper aria-[current=page]:bg-green-soft">
                 {label}

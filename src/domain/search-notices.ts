@@ -1,4 +1,5 @@
 const messages = {
+  usage_limit: 'GradReach blocked this search because of a spending limit or missing pricing. Check your usage at /profile/usage.',
   billing: 'Google reported a billing problem. Ask the operator to check Gemini billing in Google AI Studio.',
   quota: 'Gemini reached a usage quota. Try again after it resets or ask the operator to check the project limits.',
   limited: 'Gemini reached a rate or quota limit. Wait before retrying. If it continues, check usage in Google AI Studio.',

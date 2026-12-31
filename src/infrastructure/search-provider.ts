@@ -1,3 +1,4 @@
+import { UsageLimitError, type UsageMeter } from './usage.ts';
 import { BraveSearchProvider, type SearchOptions, type SearchPage, type SearchProvider } from './brave-search-provider.ts';
 import { GeminiSearchError, GeminiSearchProvider } from './gemini-search-provider.ts';
 import type { SearchNotice } from '../domain/search-notices.ts';
@@ -13,6 +14,7 @@ async function page(provider: SearchProvider, query: string, options: SearchOpti
 }
 
 function geminiIssue(error: unknown): SearchNotice {
+  if (error instanceof UsageLimitError) return 'usage_limit';
   if (error instanceof GeminiSearchError) return error.issue;
   const { kind, statusCode } = safeFailureRecord(error);
   if (statusCode === 429 || kind === 'rate_limited') return 'limited';
@@ -89,9 +91,11 @@ export class SearchWithBackup implements SearchProvider {
 }
 
 // Account searches never fall back to a second provider or use the drafting key.
-export function createSearchProvider(): SearchProvider {
+export function createSearchProvider(usage?: UsageMeter): SearchProvider {
   const model = process.env.GEMINI_SEARCH_MODEL?.trim() || 'gemini-3.5-flash';
-  return new SingleProvider(new GeminiSearchProvider(process.env.GEMINI_SEARCH_API_KEY?.trim() ?? '', model));
+  // The scheduler can construct a provider when no search is due. Enforce the meter at dispatch.
+  const meter: UsageMeter = usage ?? { async measure() { throw new Error('Usage tracking unavailable'); } };
+  return new SingleProvider(new GeminiSearchProvider(process.env.GEMINI_SEARCH_API_KEY?.trim() ?? '', model, fetch, meter));
 }
 
 export function createCliSearchProvider(): SearchProvider {
