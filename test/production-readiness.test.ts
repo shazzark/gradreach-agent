@@ -31,6 +31,7 @@ test('unsafe production flags, secrets, database, pricing and origin failures bl
     'GRADREACH_DISCOVERY_SCHEDULER_ENABLED', 'OUTREACH_SENDING_ENABLED', 'GRADREACH_DEV_BYPASS_AUTH',
     'usage_configuration', 'mail_sender', 'owner_account']) assert.ok(result.failures.includes(code), code);
   assert.ok(productionChecks({ ...config, MONGODB_URI: 'bad' }).failures.includes('database_uri'));
+  assert.ok(productionChecks({ ...config, PAYSTACK_TEST_SECRET_KEY: 'sk_test_fixture' }).failures.includes('test_billing_enabled'));
 });
 
 test('health is bounded even for a stalled initial connection and responses are private and non-indexable', async t => {

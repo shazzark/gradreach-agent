@@ -26,6 +26,7 @@ export function productionChecks(env: Config) {
     'GRADREACH_ALLOW_DATA_RESET', 'RUN_MONGODB_INTEGRATION', 'MONGODB_TEST_URI']) {
     if (env[name] && (env[name] !== 'false' || name === 'MONGODB_TEST_URI')) failures.push(name);
   }
+  if (env.PAYSTACK_TEST_SECRET_KEY || env.GRADREACH_PLUS_KOBO) failures.push('test_billing_enabled');
   const base = origin(env.AUTH_URL);
   if (!base || (env.NEXT_PUBLIC_SITE_URL && base !== origin(env.NEXT_PUBLIC_SITE_URL))) failures.push('https_origin');
   if (env.AUTH_TRUST_HOST !== 'true') failures.push('trusted_host');
