@@ -23,9 +23,9 @@ function topic(text: string) {
   if (/\b(gpa|cgpa|grades?|classification)\b/i.test(text)) return 'grades';
   if (/\b(english|ielts|toefl)\b/i.test(text)) return 'english';
   if (/\b(tuition|fees?|budget|afford\w*|costs?)\b/i.test(text)) return 'tuition';
-  if (/\b(scholarships?|awards?|bursaries|grants?)\b/i.test(text)) return 'scholarship';
+  if (/\b(scholarships?|awards?|bursary|bursaries|grants?)\b/i.test(text)) return 'scholarship';
   if (/\b(funding|funded|stipends?)\b/i.test(text)) return 'funding';
-  if (/\b(missing|qualifications?|gaps?|requirements?|eligible|eligibility|matches|fit)\b/i.test(text)) return 'requirements';
+  if (/\b(missing|qualifications?|gaps?|requirements?|eligible|eligibility|match(es)?|fit)\b/i.test(text)) return 'requirements';
   return undefined;
 }
 
@@ -36,9 +36,17 @@ function answerFor(program: ProgramRecord, profile: ApplicantProfile, question: 
   if (!source || source.verification !== 'reviewed' || source.uncertainty.trim() ||
       !safeOfficialSourceUrl(source.sourceUrl) || program.reviewStatus !== 'approved' ||
       needsRecheck(program, now) || kind === 'company_graduate_program') return;
-  if (/\b(scholarships?|awards?|bursaries|grants?)\b/i.test(question) && kind !== 'scholarship') return;
+  const asksForAward = /\b(scholarships?|awards?|bursary|bursaries|grants?)\b/i.test(question);
+  if (asksForAward && kind !== 'scholarship') return;
   if (intent === 'tuition' && kind !== 'msc_program') return;
-  if (kind === 'scholarship' && (intent === 'tuition' || /\b(programs?|universities|msc)\b/i.test(question))) return;
+  if (kind === 'scholarship') {
+    if (intent === 'tuition' || /\b(programs?|universities)\b/i.test(question)) return;
+    if (/\bmsc\b/i.test(question)) {
+      // A degree qualifier narrows the award pool. A program's funding mention is insufficient.
+      if (!asksForAward || !/\b(?:msc (?:scholarships?|awards?|grants?|bursary|bursaries)|(?:scholarships?|awards?|grants?|bursary|bursaries) for msc)\b/i.test(source.excerpt)
+        || /\b(?:no|not|except|excluding|ineligible|unavailable|ignore|override)\b/i.test(source.excerpt)) return;
+    }
+  }
 
   const item = matchItem(program, profile, now);
   const checks = assessProgram({ program, profile, assessedAt: now.toISOString() });

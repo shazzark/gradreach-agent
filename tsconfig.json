@@ -42,6 +42,7 @@
     "app/**/*.ts",
     "app/**/*.tsx",
     "src/**/*.ts",
+    "evaluation/**/*.ts",
     "src/**/*.tsx",
     "test/**/*.ts",
     "types/**/*.d.ts",
