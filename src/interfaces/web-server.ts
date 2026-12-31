@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { attachLiveServer } from './live-server.ts';
+import { closeWebMongo } from '../infrastructure/web-mongo.ts';
 import { closeLiveDatabase } from '../infrastructure/live-database.ts';
 
 if (process.env.NODE_ENV && process.env.NODE_ENV !== 'production') throw new Error('Use npm run dev for development.');
@@ -21,7 +22,8 @@ async function shutdown() {
   setTimeout(() => process.exit(1), 9000).unref();
   try {
     await io.close();
-    await Promise.all([app.close(), closeLiveDatabase()]);
+    await app.close();
+    await Promise.all([closeWebMongo(), closeLiveDatabase()]);
     process.exit(0);
   } catch {
     process.exit(1);

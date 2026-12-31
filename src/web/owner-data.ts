@@ -1,6 +1,6 @@
 import 'server-only';
 import { redirect } from 'next/navigation';
-import { connectUserMongoStorage } from '../infrastructure/mongo-storage.ts';
+import { webRepositories } from './web-repositories.ts';
 import type { GradReachRepositories } from '../infrastructure/mongo-storage.ts';
 import { auth } from '../../auth.ts';
 import { withUserRepositories } from './owner-repository-gateway.ts';
@@ -17,7 +17,7 @@ export async function requireOwner() {
 }
 
 export async function withOwnerData<Result>(operation: (repositories: GradReachRepositories) => Promise<Result>): Promise<Result> {
-  return withUserRepositories({ getSession: auth, connect: connectUserMongoStorage }, operation);
+  return withUserRepositories({ getSession: auth, connect: webRepositories }, operation);
 }
 
 export async function getOwnerWorkspace(): Promise<OwnerWorkspace> {
