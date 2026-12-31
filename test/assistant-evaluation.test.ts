@@ -9,6 +9,8 @@ test('frozen synthetic set exercises reviewed facts, negative controls and schol
   const result = score(await runLocal());
   assert.equal(JSON.stringify(inputs), before);
   assert.equal(result.cases, 14);
+  assert.equal(result.correct, 14);
+  assert.equal(result.correctScholarshipSelections, 6);
   assert.equal(result.correctAbstentions, 6);
   assert.equal(result.calls, 0);
   assert.equal(result.costUsd, 0);

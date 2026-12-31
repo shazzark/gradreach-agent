@@ -69,3 +69,16 @@ test('country-specific requests do not substitute other countries', async () => 
   assert.equal((await answerQuestion(fixture(), 'Which programs match my GPA in Canada?', undefined, now)).answers.length, 1);
   assert.equal((await answerQuestion(fixture(), 'Which programs match my GPA in Brazil?', undefined, now)).answers.length, 0);
 });
+
+test('MSc award requests require reviewed degree-specific evidence and exclude negative wording', async () => {
+  const awards = ['Bursary for MSc students.', 'No MSc scholarships.', 'PhD scholarships.', 'General student aid.']
+    .map((excerpt, i): ProgramRecord => ({ ...course, id: 'aid-' + i, type: 'scholarship',
+      sourceEvidence: { ...source, excerpt } }));
+  const workspace = fixture([course, ...awards]);
+  for (const question of ['Which MSc scholarships match?', 'Any MSc bursary?']) {
+    const reply = await answerQuestion(workspace, question, undefined, now);
+    assert.deepEqual(reply.answers.map(a => a.id), ['aid-0']);
+  }
+  const programs = await answerQuestion(workspace, 'Which MSc programs match?', undefined, now);
+  assert.deepEqual(programs.answers.map(a => a.id), ['course']);
+});
