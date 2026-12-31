@@ -1,4 +1,5 @@
 import { answerQuestion } from '../src/web/assistant.ts';
+import { extractionSources } from '../src/web/extraction-sources.ts';
 import { runManualDiscovery } from '../src/application/automatic-discovery.ts';
 import { acceptDiscoveredProfessorLead } from '../src/application/discovery-lead-review.ts';
 import { OFFICIAL_HOSTS_BY_REGION } from '../src/config/official-host-allowlist.ts';
@@ -429,6 +430,8 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
       const history = await workspace.discoveryRuns.get(first.id);
       assert.equal(history?.state, 'completed');
       assert.equal((await workspace.confirmedProfessors.list()).length, 1);
+      assert.ok((await extractionSources(workspace)).includes((await workspace.confirmedProfessors.list())[0]!.officialProfileUrl));
+      assert.deepEqual(await extractionSources(other), []);
       const leads = await workspace.candidates.list();
       assert.equal(leads.length, 1);
       assert.deepEqual(leads[0]?.discoveryReview, reviewedLead.discoveryReview);
@@ -498,6 +501,7 @@ test('Mongo profile, candidate, program, assessment and scheduler repositories p
       const history = await restoredAccount.opportunityDiscoveryRuns.list();
       assert.deepEqual(history.find(run => run.id === discovered.id)?.counts, discovered.counts);
       assert.deepEqual(history.find(run => run.id === repeat.id)?.counts, repeat.counts);
+      assert.deepEqual((await extractionSources(restoredAccount)).sort(), [grantUrl, mscUrl].sort());
       const restoredFeed = await loadMatchFeed(restoredAccount);
       assert.deepEqual(restoredFeed.items.map(item => item.source).sort(), [grantUrl, mscUrl]);
       assert.equal(restoredFeed.progress.length, 2);

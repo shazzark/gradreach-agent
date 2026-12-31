@@ -1,3 +1,4 @@
+import { ExtractionStore } from './extraction-store.ts';
 import { manualSearchLeaseMs } from '../domain/live-run.ts';
 import { canRefresh } from '../domain/evidence-freshness.ts';
 import { MongoClient } from 'mongodb';
@@ -911,6 +912,7 @@ export class JourneyRepository {
 }
 
 export interface GradReachRepositories {
+  extraction?: ExtractionStore;
   journey: JourneyRepository;
   profiles: ApplicantProfileRepository;
   candidates: ProfessorCandidateRepository;
@@ -934,7 +936,7 @@ export function createRepositories(db: Db): GradReachRepositories {
 }
 
 export function createUserRepositories(db: Db, userId: string): GradReachRepositories {
-  return buildRepositories((name) => workspaceCollection(db, name, userId));
+  return { ...buildRepositories((name) => workspaceCollection(db, name, userId)), extraction: new ExtractionStore(db, userId) };
 }
 
 function buildRepositories(collection: <T extends Document>(name: string) => Collection<T>): GradReachRepositories {
