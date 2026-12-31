@@ -9,7 +9,7 @@
   },
   "scripts": {
     "test": "node --experimental-strip-types --test",
-    "test:mongodb": "node --experimental-strip-types --import ./scripts/enable-mongodb-integration.ts --test --test-concurrency=1 test/mongo-storage.integration.test.ts test/live-discovery.integration.test.ts",
+    "test:mongodb": "node --experimental-strip-types --import ./scripts/enable-mongodb-integration.ts --test --test-concurrency=1 test/mongo-storage.integration.test.ts test/live-discovery.integration.test.ts test/extraction-store.integration.test.ts",
     "test:watch": "node --experimental-strip-types --test --watch",
     "typecheck": "tsc --noEmit",
     "build:server": "tsc -p tsconfig.build.json",
