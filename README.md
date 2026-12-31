@@ -89,3 +89,15 @@ Remove-Item Env:GRADREACH_ALLOW_DATA_RESET
 The command refuses production and database names containing `prod`. It drops **all non-system collections in the selected database**, including account and workspace records and collections from other applications sharing that database. Discovery artifacts under `private-data/discovery-previews`, `outputs/discovery-previews`, and `reports/discovery-previews` are included. Backups are saved under the ignored `private-data/backups` directory. Environment files, private profiles, Gmail token files, and the backups are preserved.
 
 Legacy migration and local CLI procedures are recorded in the historical phase documents under `docs/`. Validate the target and deployment assumptions before running those commands.
+
+## Extraction assumptions
+
+After a search, open **Programs → Extract program, professor and scholarship details**. This optional step re-fetches up to ten new public pages and sends their text to Gemini. Model calls can consume quota or incur charges. Check the original page before relying on any result.
+
+- Names, degree labels, classifications, intake, documents, instructions, publications and eligibility criteria use source wording. Missing required identity fields mean the entity should be omitted. An empty list means no supported entries were found.
+- Deadlines use printed ISO dates. Monetary values need an explicit three-letter currency next to the amount. Annual tuition needs a stated period. GPA retains the printed scale without conversion. Missing or ambiguous facts should remain null. Unsupported responses may instead be rejected entirely.
+- Funding availability and student acceptance require explicit wording. A scholarship's existence alone does not imply full funding. Eligibility always starts at `needs_verification`. No applicant data is supplied to the model.
+- IDs are stable within a source. Links require both names on the same page in a short sentence. Links across different URLs are not inferred. `fetchedAt` records the crawl and `lastVerifiedAt` records successful extraction, with no implication of human approval.
+- These are unreviewed records. Existing eligibility, approval and sending checks remain separate.
+
+See [Phase 15A extraction and recovery](docs/phase-15a-structured-extraction.md) for configuration, recovery and acceptance checks.
