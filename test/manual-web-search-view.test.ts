@@ -34,7 +34,7 @@ test('professor search uses one profile-based action with pending updates, histo
 test('search actions and entry pages share server-only provider configuration and disclose Gemini usage', async () => {
   const read = (file: string) => readFile(new URL('../app/' + file, import.meta.url), 'utf8');
   const actions = await read('actions.ts');
-  assert.equal(actions.match(/provider: createSearchProvider\(\)/g)?.length, 2);
+  assert.equal(actions.match(/provider: createSearchProvider\(repositories\.usage\)/g)?.length, 2);
   for (const page of ['discovery', 'programs', 'workspace']) {
     const source = await read(`(owner)/${page}/page.tsx`);
     assert.match(source, /searchConfigured\(\)/);

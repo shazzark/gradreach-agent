@@ -75,7 +75,7 @@ export async function runDiscoverySchedulerCycle(
           configuredCountries: profile.applicant.target.countries,
           verifiedCountries: Object.keys(OFFICIAL_HOSTS_BY_REGION),
           mode: 'open-web',
-          provider: createSearchProvider(),
+          provider: createSearchProvider(storage.repositories.usage),
           officialHostsByRegion: hosts,
           countryCodesByRegion: COUNTRY_CODES,
           fetchPage: (url, allowed, openWeb) => fetchOfficialPage(url, allowed, fetch, undefined, openWeb),
@@ -94,7 +94,7 @@ export async function runDiscoverySchedulerCycle(
             if (current?.applicant.target.countries.includes(country)) {
               const requestId = createHash('sha256').update('scheduled:' + completed.id).digest('hex').slice(0, 36);
               await deps.research({ repositories, profile: current, web: true, country, trigger: 'scheduled',
-                requestId, provider: createSearchProvider() });
+                requestId, provider: createSearchProvider(repositories.usage) });
             }
           }
         }

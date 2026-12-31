@@ -24,7 +24,7 @@ The compiled Node entry hosts Next and Socket.IO on the same port. The two new r
 
 ## Deferred reporting
 
-Plan a per-user usage view and a separate administrator view. Track search requests by provider, Gemini input and output tokens when reported, grounding charges, remaining budgets, availability and spending alerts. Brave search requests are a separate billing unit. Do not infer token counts from result counts. No new billing or administrative permissions are introduced here.
+See [Phase 20](phase-20-usage.md) for the per-user usage view and separate owner view. Track search requests by provider, Gemini input and output tokens when reported, grounding charges, remaining budgets, availability and spending alerts. Brave search requests are a separate billing unit. Do not infer token counts from result counts. No new billing or administrative permissions are introduced here.
 
 ## Local verification record
 

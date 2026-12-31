@@ -159,7 +159,7 @@ export async function startManualSearchAction(form: FormData): Promise<{ runId?:
           verifiedCountries: Object.keys(OFFICIAL_HOSTS_BY_REGION),
           officialHostsByRegion: { [region]: [...hosts] },
           countryCodesByRegion: {},
-          provider: createSearchProvider(),
+          provider: createSearchProvider(repositories.usage),
           fetchPage: (url, allowed, openWeb) => fetchOfficialPage(url, allowed, fetch, undefined, openWeb),
           onProgress: publishJobProgress,
         }, region);
@@ -294,7 +294,7 @@ export async function discoverOpportunitiesAction(form: FormData): Promise<never
     runId = await withOwnerData(async (repositories) => {
       if (!searchConfigured()) throw new Error('Search is unavailable');
       const profile = await repositories.profiles.get('primary');
-      const run = await runOpportunityDiscovery({ repositories, profile, provider: createSearchProvider(), web: true, requestId, country });
+      const run = await runOpportunityDiscovery({ repositories, profile, provider: createSearchProvider(repositories.usage), web: true, requestId, country });
       return run.id;
     });
   } catch (error) { return handleActionFailure(error, '/programs'); }

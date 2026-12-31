@@ -15,9 +15,10 @@ export async function ExtractionPanel({ state }: { state: string | undefined }) 
   const { job, records, urls } = snapshot;
   const running = job?.status === 'running';
   const resume = job?.status === 'failed';
-  return <details id="extraction" className={ui.section} open={running || resume || state === 'extraction' || state === 'extraction-error'}>
+  return <details id="extraction" className={ui.section} open={running || resume || state === 'extraction' || state === 'extraction-error' || state === 'extraction-limit'}>
     <summary className={ui.sectionTitle + ' cursor-pointer'}>Extract program, professor and scholarship details {running && '· running'}</summary>
     <p>Send public page excerpts to Gemini for review. Each page may use up to two model calls and incur charges. Check all details against the original source.</p>
+    {state === 'extraction-limit' && <p className={ui.warning} role="status">Extraction paused because of a spending limit or missing pricing. <a className="underline" href="/profile/usage">Check your usage</a> before resuming.</p>}
     {state === 'extraction-error' && <p className={ui.warning}>Extraction could not finish. Check Gemini access and quota, then reload before retrying.</p>}
     {job && <p role="status">Last batch · {job.status} · {job.progress}/{job.urls.length} pages processed · {job.skipped} skipped</p>}
     <form action={extractDiscovered}>

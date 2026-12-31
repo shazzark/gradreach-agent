@@ -135,3 +135,7 @@ Open Discovery and select the run, or check the recent searches on Programs. New
 | Billing problem | Google explicitly reported billing disabled, required or not enabled. Review the linked project's billing status before changing any plan. |
 
 These messages appear after a search. They do not monitor balances or predict expiration. Operators can list Fly secret names with `fly secrets list --app gradreach-agent`. Never paste secret values into support messages. Stored notices contain only predefined codes and exclude raw provider messages, project metadata and queries.
+
+## Phases 18–22 release checks
+
+Review the [current roadmap](roadmap.md), [usage policy and owner ID](phase-20-usage.md), [optional Paystack test settings](phase-21-subscriptions.md) and [production preflight and scaling runbook](phase-22-production.md). Keep test payments out of production and leave automatic mail and scheduler processes disabled on the web machine. After rebuilding the image, check the public health endpoint, verified Resend sender domain and the effective sender (`AUTH_MAIL_FROM` with `EMAIL_FROM` fallback).

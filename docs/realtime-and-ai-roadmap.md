@@ -1,5 +1,7 @@
 # GradReach after PR #23
 
+The [complete roadmap](roadmap.md) continues through Phase 22. Usage tracking and administration belong to Phase 20.
+
 [Phase 14](phase-14-live-discovery.md) supersedes earlier website provider and startup instructions. Web search uses Gemini only. The live provider and hosted rollout remain unverified.
 
 Phase 14 merged in PR #27. [Phase 15A](phase-15-application-pilot.md) begins with a synthetic benchmark. [Phase 16](phase-16-assistant.md) adds cited workspace answers and optional scheduled research. [Phase 17](phase-17-evaluation.md) evaluates the assistant and defers fine-tuning. Earlier milestones in the [implementation plan](implementation-plan.md) describe several versions of the product. A working adapter or passing fixture does not prove a live provider works.

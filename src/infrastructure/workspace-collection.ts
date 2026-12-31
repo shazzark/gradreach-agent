@@ -64,6 +64,8 @@ export function workspaceCollection<T extends Document>(db: Db, name: string, us
 }
 
 export async function createWorkspaceIndexes(db: Db): Promise<void> {
+  await db.collection("research_usage").createIndex({ month: 1, account: 1, updatedAt: -1 });
+  await db.collection("research_usage").createIndex({ month: 1, updatedAt: -1 });
   const names = [
     'applicant_profiles', 'discovery_leads', 'lead_triage_recommendations', 'outreach_attempts',
     'opportunities', 'journey', 'program_assessments', 'outreach_control', 'scheduler_heartbeat',

@@ -1,3 +1,4 @@
+import { UsageLimitError, type UsageMeter } from './usage.ts';
 import { isSafeOpenWebUrl } from '../application/open-web-safety.ts';
 import type { SearchOptions, SearchProvider, SearchResult } from './brave-search-provider.ts';
 import { failureForHttpStatus, sanitizedIntegrationError, SanitizedIntegrationError } from './sanitized-failure.ts';
@@ -74,10 +75,15 @@ async function searchFailure(response: Response): Promise<SanitizedIntegrationEr
   return generic;
 }
 
-async function readChunks(response: Response): Promise<GroundingChunk[]> {
+async function readChunks(response: Response, report: (metadata: unknown) => void): Promise<GroundingChunk[]> {
   const body = await readBoundedBody(response, maxBytes);
   try {
-    const candidate = JSON.parse(body)?.candidates?.[0];
+    const envelope = JSON.parse(body);
+    const candidate = envelope?.candidates?.[0];
+    const queries = candidate?.groundingMetadata?.webSearchQueries;
+    report(Array.isArray(queries)
+      ? { ...envelope?.usageMetadata, groundingQueries: queries.length }
+      : envelope?.usageMetadata);
     if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) throw new Error();
     const chunks = candidate.groundingMetadata?.groundingChunks;
     if (chunks === undefined && candidate.finishReason === 'STOP') return [];
@@ -100,11 +106,13 @@ export class GeminiSearchProvider implements SearchProvider {
   private readonly apiKey: string;
   private readonly model: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly usage: UsageMeter | undefined;
 
-  constructor(apiKey: string, model: string, fetchImpl: typeof fetch = fetch) {
+  constructor(apiKey: string, model: string, fetchImpl: typeof fetch = fetch, usage?: UsageMeter) {
     this.apiKey = apiKey;
     this.model = model;
     this.fetchImpl = fetchImpl;
+    this.usage = usage;
   }
 
   async search(query: string, options: SearchOptions = {}): Promise<SearchResult[]> {
@@ -116,7 +124,7 @@ export class GeminiSearchProvider implements SearchProvider {
       throw new SanitizedIntegrationError('invalid_request');
     }
     const signal = AbortSignal.timeout(20_000);
-    try {
+    const generate = async (report: (metadata: unknown) => void) => {
       const response = await this.fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`, {
         method: 'POST', redirect: 'error', signal,
         headers: { 'content-type': 'application/json', 'x-goog-api-key': this.apiKey },
@@ -128,9 +136,13 @@ export class GeminiSearchProvider implements SearchProvider {
         }),
       });
       if (!response.ok) throw await searchFailure(response);
+      return readChunks(response, report);
+    };
+    try {
+      const chunks = this.usage ? await this.usage.measure('search', this.model, generate) : await generate(() => {});
       const results: SearchResult[] = [];
       const seen = new Set<string>();
-      for (const [index, chunk] of (await readChunks(response)).entries()) {
+      for (const [index, chunk] of chunks.entries()) {
         const web = chunk?.web;
         const title = typeof web?.title === 'string' ? web.title.trim().slice(0, 300) : '';
         const snippet = typeof web?.snippet === 'string' ? web.snippet.trim().slice(0, 1200) : '';
@@ -145,6 +157,7 @@ export class GeminiSearchProvider implements SearchProvider {
       }
       return results;
     } catch (error) {
+      if (error instanceof UsageLimitError) throw error;
       throw sanitizedIntegrationError(error);
     }
   }
