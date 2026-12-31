@@ -9,10 +9,11 @@
   },
   "scripts": {
     "test": "node --experimental-strip-types --test",
-    "test:mongodb": "node --experimental-strip-types --import ./scripts/enable-mongodb-integration.ts --test --test-concurrency=1 test/mongo-storage.integration.test.ts test/live-discovery.integration.test.ts test/extraction-store.integration.test.ts",
+    "test:mongodb": "node --experimental-strip-types --import ./scripts/enable-mongodb-integration.ts --test --test-concurrency=1 test/mongo-storage.integration.test.ts test/live-discovery.integration.test.ts test/extraction-store.integration.test.ts test/phase18.integration.test.ts test/phase19.integration.test.ts test/usage.integration.test.ts test/subscription.integration.test.ts test/production-pool.integration.test.ts",
     "test:watch": "node --experimental-strip-types --test --watch",
     "typecheck": "tsc --noEmit",
     "build:server": "tsc -p tsconfig.build.json",
+    "ops:preflight": "node dist/interfaces/production-preflight.js",
     "build": "npm run typecheck && next build",
     "dev": "next dev",
     "web": "next dev",
