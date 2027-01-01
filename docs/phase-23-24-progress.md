@@ -26,7 +26,7 @@ This is the interruption recovery checkpoint for `codex/phases-23-24`. Keep resu
 - [x] Browser-click local Ask GradReach. Live Gemini, outreach delivery and Paystack cannot be exercised under the no-paid-call/no-real-send constraints.
 - [x] Verify live-feed reconnect and fallback with Socket.IO/feed fixtures; hosted proxy behavior remains a staging task.
 - [x] Complete desktop sidebar collapse, mobile drawer and mobile bottom navigation; inspect sampled responsive behavior and Escape/focus return.
-- [ ] Rebuild the local Docker image after the patched MongoDB dependency. The attempt failed resolving Docker Hub DNS. The earlier image used the old lockfile and must not be used.
+- [x] Rebuilt the patched Docker image and started it against disposable MongoDB; `/api/health` returned HTTP 200 and `{"ok":true}`.
 - [ ] Finalize Phase 23/24 result tables and launch checklist from executed evidence.
 - [ ] Inspect final diff for private data and accidental changes, commit bounded milestones, push this branch and open one draft PR.
 
@@ -58,6 +58,11 @@ Additional files changed during this session: `.dockerignore`, `app/(owner)/layo
 - The 320 px workspace overflow was confirmed and fixed in the top navigation; the six-viewport browser rerun passed.
 - Browser test setup issues were fixed: Windows file URL for Node `--import`, exact signup label matching, expected owner/session recovery redirects, one-minute signup rate limit and URL-anchor timing. An eager response-body read caused a test stall and was removed. The full browser run now passes.
 - Live Gemini, Resend delivery, Paystack settlement, hosted Socket.IO and deployed performance require separately authorized staging services. Local fixture success cannot verify them.
+- Narrator is installed but a manual screen-reader session was not executed. Broader browser control coverage and accessibility review remain outstanding.
+
+## Resumption checkpoint
+
+The checkpoint commits were pushed and draft PR #39 opened. The merged Phase 34 roadmap and Google sign-in guide from PR #38 were reconciled in commit `982ddfd`; the existing `fly.toml` edit remains uncommitted. Docker Desktop 29.8.2 and Windows DNS responded. The patched image built with zero npm audit findings and returned HTTP 200 from health with a disposable MongoDB. The 25-check browser suite passed again, including new Tab and Shift+Tab drawer focus containment checks. No screen-reader session was performed.
 
 ## Last completed checkpoint
 
@@ -65,4 +70,4 @@ Recovery, offline checks, disposable MongoDB integration, production builds, syn
 
 ## Exact next action
 
-Retry the patched Docker image build when Docker Hub DNS is available. Review remaining browser and accessibility gaps, then commit verified milestones and open a draft PR when the requested work is complete.
+Complete the remaining interactive browser and manual screen-reader audit; separately arrange authorized staging provider checks. Preserve the uncommitted Fly edit.

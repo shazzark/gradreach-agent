@@ -2,7 +2,7 @@
 
 ## Verdict
 
-Local fixture checks passed. The patched Docker image rebuild is blocked by Docker Hub DNS failure. This is a local readiness result, not approval for a live launch. Gemini, Resend, Paystack settlement, hosted Socket.IO, staging MongoDB and deployment need separate configured checks.
+Local fixture checks passed, including a patched Docker image build and health check. This is a local readiness result, not approval for a live launch. Gemini, Resend, Paystack settlement, hosted Socket.IO, staging MongoDB and deployment need separate configured checks.
 
 ## Website and browser audit
 
@@ -30,7 +30,7 @@ The browser clicked onboarding links, profile save, program import, shortlist/ch
 | 1366 × 768 | Workspace had no horizontal overflow; sidebar collapsed and expanded. | Ignored `test-results/workspace-1366x768-after.png`. |
 | 1920 × 1080 | Workspace had no horizontal overflow. | None retained. |
 
-The browser verified Escape closes the mobile drawer and returns focus to its trigger. The drawer has a Tab trap, labelled controls and 44 px minimum navigation controls in source. Reduced-motion CSS disables smooth scrolling. A full screen-reader, contrast, focus-order and heading-order audit has not been executed.
+The browser verified initial focus, Tab and Shift+Tab containment, Escape closure and focus return for the mobile drawer. Navigation controls have labels and 44 px minimum height in source. Reduced-motion CSS disables smooth scrolling. Windows Narrator is installed, but a screen-reader session and a full contrast, focus-order and heading-order audit have not been executed.
 
 ## Onboarding and product flow
 
@@ -53,7 +53,7 @@ These are single local headless Chromium samples from the compiled server with a
 | Check | Local result | External limit |
 | --- | --- | --- |
 | Next build, server build, compiled startup and health | Passed; browser runner reached MongoDB-backed health. | A local 200 is not a hosted health check. |
-| Docker image build | Earlier lockfile built successfully; patched driver rebuild failed at Docker Hub DNS resolution. | Retry with registry access; no deployment. |
+| Docker image build | Patched image built successfully; started against disposable MongoDB and `/api/health` returned HTTP 200. | No deployment. |
 | Config validation and unsafe-setting refusal | Synthetic preflight passed with expected policy/owner warnings; offline refusal tests passed. | Real secrets were not used. |
 | MongoDB reuse, startup and shutdown | Bounded pool integration test passed; disposable container served browser run. | Atlas capacity and failover need staging. |
 | Authentication and provider configuration | Auth and mocked mail browser checks passed. | Mail delivery, Gemini access and billing need authorized staging checks. |

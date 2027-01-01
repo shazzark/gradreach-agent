@@ -283,6 +283,13 @@ try {
       await page.getByRole('dialog', { name: 'Navigation' }).waitFor();
       process.stdout.write(`METRIC mobile drawer click-to-visible ${Date.now() - openedAt}ms\n`);
       assert.equal(await openNavigation.getAttribute('aria-expanded'), 'true');
+      const dialog = page.getByRole('dialog', { name: 'Navigation' });
+      const close = dialog.getByRole('button', { name: 'Close', exact: true });
+      assert.equal(await close.evaluate(node => node === document.activeElement), true);
+      await page.keyboard.press('Shift+Tab');
+      assert.equal(await dialog.evaluate(node => node.contains(document.activeElement)), true);
+      await page.keyboard.press('Tab');
+      assert.equal(await close.evaluate(node => node === document.activeElement), true);
       await page.keyboard.press('Escape');
       await page.getByRole('dialog', { name: 'Navigation' }).waitFor({ state: 'hidden' });
       assert.equal(await openNavigation.getAttribute('aria-expanded'), 'false');
