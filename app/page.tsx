@@ -78,7 +78,7 @@ export default function WelcomePage() {
             <li>Save the country and your interests in Profile. In Find matches, choose the country and start a bounded search of official program and funding sites.</li>
             <li>Choose a country from your profile and search the web with Gemini for professors who share your research interests.</li>
             <li>Review the leads. Check the original university profile to confirm the professor’s identity and research.</li>
-            <li>Open Programs for application instructions when available. Full guidance is still in development. Check the university site for missing details.</li>
+            <li>Open Programs for source-backed application instructions when available. Check the university site for missing details.</li>
           </ol>
         </section>
         <div className="space-y-10">

@@ -6,6 +6,7 @@ import { useFormStatus } from 'react-dom';
 import { io } from 'socket.io-client';
 import type { LiveRun } from '../domain/live-run.ts';
 import { startLiveFeed } from './live-run-feed.ts';
+import { liveRunResultsUrl } from './live-run-results-url.ts';
 import { ui } from './ui-classes.ts';
 
 const LiveContext = createContext({ track: (_change: number) => {}, stop: () => {} });
@@ -99,7 +100,7 @@ export function LiveUpdates({ children, navigation }: { children: ReactNode; nav
           <p className="m-0 text-muted">{run.searched} {run.searched === 1 ? 'search' : 'searches'} · {run.scanned} {run.scanned === 1 ? 'result' : 'results'} scanned · {run.saved} saved</p>
           {run.state === 'running' && run.saved > 0 && <LatestMatches id={run.id} saved={run.saved}/>}
         </div>
-        <a className="font-semibold text-green underline" href={`/api/live-runs/${encodeURIComponent(run.id)}`}>View results</a>
+        <a className="font-semibold text-green underline" href={liveRunResultsUrl(run)}>View results</a>
         {run.state !== 'running' && <button type="button" className="p-2 font-semibold" onClick={async () => {
           setError(!await feed.current?.dismiss(run.id));
         }}>Dismiss</button>}

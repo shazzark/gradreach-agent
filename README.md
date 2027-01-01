@@ -1,6 +1,6 @@
 # GradReach Agent
 
-See the [complete roadmap through Phase 22](roadmap.md).
+See the [roadmap through Phase 24](docs/roadmap.md).
 
 GradReach helps applicants research MSc opportunities, professors, and funding using source-backed information. Search results require review before they can be used for outreach. Program eligibility and funding remain unclear when evidence is missing.
 
@@ -34,6 +34,8 @@ npm run dev
 Use `npm run dev` for development. For production, run `npm run build` and `npm run build:server` before `npm start`. The compiled launcher runs Next.js on `0.0.0.0` using `PORT` (default 3000). Docker builds both outputs before startup. For local testing of an existing Next build, `npm run start:local` recompiles the launcher first. The `ops:*` commands compile their own server entry points before running.
 
 For the web-only Fly.io configuration and deployment checklist, see [the Fly.io runbook](docs/deployment-fly.md). The deployment has not yet been verified against live services.
+
+For isolated local checks, see the [Windows testing guide](docs/local-testing-guide.md), the [Phase 23 test report](docs/phase-23-end-to-end-testing.md), the [Phase 24 readiness report](docs/phase-24-launch-readiness.md), and the [launch checklist](docs/launch-checklist.md). Fixture tests do not verify live Gemini, mail delivery, payments, or Fly.io operation.
 
 `npm run test:mongodb` is opt-in. It writes and drops named test collections and must only target an isolated disposable `gradreach_test` database through `MONGODB_TEST_URI`. Never point it at personal or production data. Authentication and reset integration tests have separate opt-ins described in their test files.
 

@@ -15,3 +15,5 @@ This is the numbered roadmap for the account-based product. Implementation and l
 | 20 | [Usage tracking and administration](phase-20-usage.md) | Implemented. Account metering, owner overview, spending reservations and alerts. |
 | 21 | [Subscriptions and monetization](phase-21-subscriptions.md) | Paystack Nigeria test passes implemented. Manual renewal only. Live checkout and pricing require business approval. |
 | 22 | [Production readiness and scaling](phase-22-production.md) | Readiness checks and operating guidance implemented. Deployment and production load verification remain separate. |
+| 23 | [End-to-end testing and bug fixing](phase-23-end-to-end-testing.md) | In progress. Record executed fixture, MongoDB and browser checks, confirmed fixes, and explicit skips. Live providers and delivery require separate authorization. |
+| 24 | [Product and launch readiness](phase-24-launch-readiness.md) | In progress. Audit pages, onboarding, accessibility, responsive design, local performance and compiled startup. Staging and live rollout remain separate. |

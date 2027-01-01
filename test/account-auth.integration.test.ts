@@ -114,6 +114,20 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
   assert.equal(attempts.filter((attempt) => attempt.status === 'fulfilled').length, 1);
   assert.equal(attempts.filter((attempt) => attempt.status === 'rejected').length, 1);
 
+  const expiringAddress = 'expiring@example.test';
+  const expiringAccount = await createAccountAuth(db, { ip: '192.0.2.3', userAgent: 'test-browser' },
+    async (address, code, purpose) => { delivered.push({ email: address, code, purpose }); }, () => now);
+  await expiringAccount.signup({ name: 'Expiring Person', email: expiringAddress, password: pass });
+  const expiredCode = delivered.at(-1)!.code;
+  now = new Date(now.getTime() + 16 * 60_000);
+  await assert.rejects(expiringAccount.verify({ email: expiringAddress, code: expiredCode }), /Invalid or expired/);
+  await expiringAccount.resend({ email: expiringAddress });
+  assert.equal(delivered.at(-1)!.purpose, 'verify');
+  await expiringAccount.verify({ email: expiringAddress, code: delivered.at(-1)!.code });
+  const expiringUser = await expiringAccount.login({ email: expiringAddress, password: pass });
+  assert.equal(await expiringAccount.session(expiringUser.id, expiringUser.tokenVersion + 1), null);
+  assert.equal(await expiringAccount.session(user.id, user.tokenVersion), null);
+
 
   await second.forgot({ email: secondEmail });
   const expiring = await second.verifyReset({ email: secondEmail, code: delivered.at(-1)!.code });

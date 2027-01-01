@@ -36,3 +36,12 @@
   :focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 6px #0d4939; }
   ::selection { background: #cde3d5; color: #182522; }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
+@media (min-width: 1024px) {
+  #workspace-content { padding-left: 15rem; }
+  #workspace-shell:has(#workspace-sidebar[data-collapsed="true"]) #workspace-content { padding-left: 5.5rem; }
+}

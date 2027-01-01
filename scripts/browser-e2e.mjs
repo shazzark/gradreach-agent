@@ -1,0 +1,335 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { chromium } from '@playwright/test';
+import { MongoClient } from 'mongodb';
+
+const uri = process.env.MONGODB_BROWSER_TEST_URI ?? '';
+assert.match(uri, /^mongodb:\/\/127\.0\.0\.1:\d+\/gradreach_browser_test$/,
+  'Use a disposable loopback gradreach_browser_test database');
+const client = new MongoClient(uri, { directConnection: true, serverSelectionTimeoutMS: 5000 });
+await client.connect();
+const db = client.db();
+const hello = await db.admin().command({ hello: 1 });
+assert.ok(!hello.setName && !hello.msg, 'Browser tests require a standalone MongoDB');
+assert.equal((await db.listCollections().toArray()).length, 0, 'Browser database must start empty');
+
+const mailbox = await mkdtemp(join(tmpdir(), 'gradreach-mail-'));
+const port = 40000 + Math.floor(Math.random() * 18000);
+const base = `http://localhost:${port}`;
+const cwd = resolve('.');
+const cleanEnv = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'ComSpec']
+  .filter(key => process.env[key]).map(key => [key, process.env[key]]));
+const server = spawn(process.execPath, ['--import', pathToFileURL(resolve('scripts/mock-account-mail.mjs')).href,
+  resolve('dist/interfaces/web-server.js')], { cwd, env: {
+    ...cleanEnv, NODE_ENV: 'production', PORT: String(port), AUTH_URL: base, NEXTAUTH_URL: base,
+    AUTH_TRUST_HOST: 'true', AUTH_SECRET: randomBytes(48).toString('hex'),
+    MONGODB_URI: uri, MONGODB_DATABASE: 'gradreach_browser_test',
+    RESEND_API_KEY: 'synthetic-browser-fixture', AUTH_MAIL_FROM: 'GradReach Test <test@example.test>',
+    GRADREACH_E2E_MAIL_DIR: mailbox, GEMINI_SEARCH_API_KEY: '', LLM_PROVIDER_API_KEY: '',
+    PAYSTACK_TEST_SECRET_KEY: '', OUTREACH_SENDING_ENABLED: 'false',
+    GRADREACH_DISCOVERY_SCHEDULER_ENABLED: 'false', GRADREACH_DEV_BYPASS_AUTH: 'false',
+  }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+let startupOutput = '';
+for (const stream of [server.stdout, server.stderr]) {
+  stream?.on('data', chunk => { startupOutput = (startupOutput + String(chunk)).slice(-4000); });
+}
+let browser;
+let passed = 0;
+let currentStep = 'startup';
+const check = (label) => { passed++; process.stdout.write(`PASS ${label}\n`); };
+const stage = (label) => { currentStep = label; process.stdout.write(`STEP ${label}\n`); };
+async function fixtureCode(email, subject) {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    try {
+      const lines = (await readFile(join(mailbox, 'codes.jsonl'), 'utf8')).trim().split('\n');
+      const code = lines.map(line => JSON.parse(line)).findLast(mail => mail.to === email && mail.subject?.includes(subject))?.code;
+      if (code) return code;
+    } catch { /* Mail fixture has not written yet. */ }
+    await delay(500);
+  }
+  throw new Error(`No fixture ${subject} code`);
+}
+try {
+  let ready = false;
+  for (let attempt = 0; attempt < 90; attempt++) {
+    if (server.exitCode !== null) throw new Error(`Compiled server exited before health check:\n${startupOutput}`);
+    try { const response = await fetch(base + '/api/health'); if (response.ok) { ready = true; break; } } catch { /* Startup is still in progress. */ }
+    await delay(1000);
+  }
+  assert.ok(ready, 'Compiled server health check timed out');
+  check('compiled server and MongoDB health');
+  browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  page.setDefaultNavigationTimeout(15000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    window.__gradreachMetrics = { lcp: null, cls: 0 };
+    new PerformanceObserver(list => {
+      const entries = list.getEntries();
+      window.__gradreachMetrics.lcp = entries.at(-1)?.startTime ?? null;
+    }).observe({ type: 'largest-contentful-paint', buffered: true });
+    new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) {
+        if (!entry.hadRecentInput) window.__gradreachMetrics.cls += entry.value;
+      }
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+  await page.goto(base + '/workspace');
+  await page.waitForURL(/\/login|\/sign-in/);
+  check('protected workspace redirects anonymous visitors');
+  for (const path of ['/', '/privacy', '/terms', '/signup', '/verify-email', '/login', '/sign-in',
+    '/forgot-password', '/reset-password', '/recovery/offline', '/404']) {
+    const response = await page.goto(base + path);
+    assert.ok(response?.status() < 500, `${path} failed`);
+  }
+  check('public and account pages render');
+  const email = 'browser-one@example.test';
+  const password = 'SyntheticPass123';
+  await page.goto(base + '/signup');
+  await page.getByLabel('Name', { exact: true }).fill('Browser One');
+  await page.getByLabel('Email address').fill(email);
+  await page.locator('input[name="password"]').fill(password);
+  const firstSignupAt = Date.now();
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.waitForURL(/\/verify-email/);
+  const code = await fixtureCode(email, 'Verify');
+  assert.match(code ?? '', /^\d{6}$/, 'No fixture verification code');
+  await page.getByLabel('Six-digit code').fill('000000');
+  await page.getByRole('button', { name: 'Verify email' }).click();
+  await page.getByText('The code is invalid or expired.', { exact: false }).waitFor();
+  await page.getByLabel('Six-digit code').fill(code);
+  await page.getByRole('button', { name: 'Verify email' }).click();
+  await page.waitForURL(/\/login/);
+  check('signup, invalid code and fixture email verification');
+  await page.getByLabel('Email address').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL(/\/workspace/);
+  check('password login and first-time workspace');
+  await page.getByRole('link', { name: 'Complete profile' }).click();
+  await page.waitForURL(/\/profile$/);
+  check('onboarding opens the incomplete profile');
+  const profile = {
+    nationality: 'Exampleland', currentLocation: 'Example City', degreeTitle: 'BSc Computing',
+    degreeInstitution: 'Example College', degreeCountry: 'Exampleland', graduationYear: '2025',
+    classification: 'Second class', gpa: '3.5', gpaScale: '4', fields: 'Computer science',
+    intake: '2027', fundingTypes: 'Scholarships', timezone: 'Africa/Lagos',
+    maxAnnualTuition: '10000', tuitionCurrency: 'USD', testStatus: 'Planned',
+    researchExperience: 'Synthetic project note for browser testing.',
+  };
+  for (const [name, value] of Object.entries(profile)) await page.locator(`[name="${name}"]`).fill(value);
+  await page.getByLabel('Add target countries').fill('Canada');
+  await page.getByLabel('Add research interests').fill('Distributed systems');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await page.getByText('Profile saved.', { exact: false }).waitFor();
+  await page.reload();
+  for (const [name, value] of Object.entries(profile)) assert.equal(await page.locator(`[name="${name}"]`).inputValue(), value, `Profile ${name} did not persist`);
+  assert.ok(await page.getByText('Canada', { exact: true }).count());
+  assert.ok(await page.getByText('Distributed systems', { exact: true }).count());
+  check('profile fields and study goals persist after reload');
+  await page.goto(base + '/workspace');
+  await page.getByRole('heading', { name: 'Start discovery' }).waitFor();
+  await page.getByRole('link', { name: 'Start discovery' }).click();
+  await page.waitForURL(/\/workspace#find-online$/);
+  assert.match(page.url(), /\/workspace#find-online$/);
+  await page.getByRole('link', { name: 'Browse or import a program' }).click();
+  await page.waitForURL(/\/programs$/);
+  check('onboarding and no-provider discovery links work');
+  const program = {
+    id: 'browser-synthetic-msc', type: 'msc_program', institution: 'Example University',
+    name: 'MSc Synthetic Systems', country: 'Canada', intake: '2027', field: 'Computer science',
+    sourceEvidence: { sourceUrl: 'https://example.edu/msc-synthetic', checkedAt: new Date().toISOString(),
+      excerpt: 'Synthetic MSc program for isolated browser testing.', uncertainty: '', verification: 'reviewed' },
+    eligibilityStatus: 'unclear', reviewStatus: 'pending',
+  };
+  await page.getByText('Add an opportunity', { exact: true }).click();
+  await page.getByLabel('Opportunity record JSON').fill(JSON.stringify(program));
+  await page.getByRole('button', { name: 'Validate and save for review' }).click();
+  await page.getByRole('heading', { name: program.name }).waitFor();
+  await page.getByRole('link', { name: 'Save or start checklist' }).click();
+  await page.getByRole('heading', { name: program.name }).waitFor();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Unsave' }).waitFor();
+  await page.getByRole('button', { name: 'Start checklist' }).click();
+  await page.getByText(/0 of \d+ steps complete/).waitFor();
+  await page.goto(base + '/workspace?view=applications');
+  await page.getByRole('heading', { name: program.name }).waitFor();
+  await page.getByLabel('Next step').fill('Confirm the official application page');
+  await page.getByRole('button', { name: 'Save application details' }).click();
+  await page.getByText('Application details saved.').waitFor();
+  await page.reload();
+  assert.equal(await page.getByLabel('Next step').inputValue(), 'Confirm the official application page');
+  check('synthetic program import, save, checklist and application plan persist');
+  await page.goto(base + '/workspace');
+  const assistant = page.locator('details').filter({ hasText: 'Ask GradReach' }).first();
+  await assistant.locator('summary').click();
+  await assistant.getByRole('button', { name: 'Deadlines', exact: true }).click();
+  await page.waitForFunction(() => {
+    const message = document.querySelector('details[open] p[role="status"]')?.textContent?.trim();
+    return Boolean(message && !message.includes('Checking reviewed sources'));
+  });
+  check('Ask GradReach answers locally without a provider key');
+  const privatePaths = ['/profile', '/profile/plan', '/profile/usage', '/workspace', '/programs',
+    '/discovery', '/leads', '/confirmed-professors', '/drafts', '/outreach'];
+  for (const path of privatePaths) {
+    const response = await page.goto(base + path);
+    assert.ok(response?.status() < 500, `${path} failed`);
+    assert.ok(!/\/login/.test(page.url()), `${path} lost the session`);
+  }
+  check('authenticated applicant and outreach routes render');
+  const admin = await page.goto(base + '/profile/usage/admin');
+  if (admin?.status() !== 403) await page.waitForURL(/\/recovery\/forbidden/);
+  assert.ok(admin?.status() === 403 || page.url().endsWith('/recovery/forbidden'), 'Regular account accessed owner page');
+  check('owner page denies a regular account');
+  const secondContext = await browser.newContext();
+  const secondPage = await secondContext.newPage();
+  const secondEmail = 'browser-two@example.test';
+  // Signup is intentionally limited to one new account per client IP each minute.
+  await delay(Math.max(0, 61_000 - (Date.now() - firstSignupAt)));
+  await secondPage.goto(base + '/signup');
+  await secondPage.getByLabel('Name', { exact: true }).fill('Browser Two');
+  await secondPage.getByLabel('Email address').fill(secondEmail);
+  await secondPage.locator('input[name="password"]').fill(password);
+  await secondPage.getByRole('button', { name: 'Create account' }).click();
+  await secondPage.waitForURL(/\/verify-email/);
+  await secondPage.getByLabel('Six-digit code').fill(await fixtureCode(secondEmail, 'Verify'));
+  await secondPage.getByRole('button', { name: 'Verify email' }).click();
+  await secondPage.waitForURL(/\/login/);
+  await secondPage.getByLabel('Email address').fill(secondEmail);
+  await secondPage.getByLabel('Password').fill(password);
+  await secondPage.getByRole('button', { name: 'Sign in' }).click();
+  await secondPage.waitForURL(/\/workspace/);
+  await secondPage.goto(base + '/profile');
+  assert.equal(await secondPage.locator('[name="degreeTitle"]').inputValue(), '');
+  await secondPage.goto(base + '/programs');
+  assert.equal(await secondPage.getByRole('heading', { name: program.name }).count(), 0);
+  await secondContext.close();
+  check('separate browser account cannot see the first profile or program');
+  const recoveryContext = await browser.newContext();
+  const recoveryPage = await recoveryContext.newPage();
+  recoveryPage.setDefaultTimeout(15000);
+  recoveryPage.setDefaultNavigationTimeout(15000);
+  stage('password recovery request');
+  await recoveryPage.goto(base + '/forgot-password');
+  await recoveryPage.getByLabel('Email address').fill(email);
+  await recoveryPage.getByRole('button', { name: 'Send reset code' }).click();
+  await recoveryPage.getByLabel('Six-digit code').waitFor();
+  stage('password recovery code');
+  await recoveryPage.getByLabel('Six-digit code').fill('000000');
+  await recoveryPage.getByText('The code is invalid or expired.', { exact: false }).waitFor();
+  await recoveryPage.getByLabel('Six-digit code').fill(await fixtureCode(email, 'Reset'));
+  await recoveryPage.getByLabel('New password').waitFor();
+  stage('password recovery update');
+  const newPassword = 'ChangedSyntheticPass123';
+  await recoveryPage.getByLabel('New password').fill(newPassword);
+  await recoveryPage.getByLabel('Confirm password').fill(newPassword);
+  await recoveryPage.getByRole('button', { name: 'Set new password' }).click();
+  await recoveryPage.getByText('Password updated.', { exact: false }).waitFor();
+  stage('password recovery browser close');
+  await recoveryContext.close();
+  stage('session revocation');
+  await page.goto(base + '/workspace');
+  await page.waitForURL(/\/recovery\/session-expired/);
+  stage('recovered sign-in page');
+  await page.getByRole('link', { name: 'Sign in' }).click();
+  await page.waitForURL(/\/login/);
+  stage('recovered sign-in request');
+  await page.getByLabel('Email address').fill(email);
+  await page.getByLabel('Password').fill(newPassword);
+  const reloginResponse = page.waitForResponse(response => response.url().endsWith('/api/account/login'));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  stage('recovered sign-in response');
+  const recoveredLogin = await reloginResponse;
+  assert.equal(recoveredLogin.status(), 200, 'Recovered account could not sign in');
+  await page.waitForURL(/\/workspace/);
+  check('invalid reset code, password recovery and session revocation');
+  const artifacts = resolve('test-results');
+  await mkdir(artifacts, { recursive: true });
+  for (const [width, height] of [[320,568],[375,812],[390,844],[768,1024],[1366,768],[1920,1080]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(base + '/workspace');
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    if (overflow) {
+      const offenders = await page.evaluate(() => [...document.querySelectorAll('*')]
+        .map(node => ({ tag: node.tagName, id: node.id, className: typeof node.className === 'string' ? node.className.slice(0, 90) : '',
+          right: Math.round(node.getBoundingClientRect().right) }))
+        .filter(node => node.right > window.innerWidth + 1).slice(0, 12));
+      process.stderr.write(`Overflow at ${width}x${height}: ${JSON.stringify(offenders)}\n`);
+    }
+    assert.equal(overflow, false, `Workspace overflows at ${width}x${height}`);
+    if (width === 320) {
+      await page.screenshot({ path: join(artifacts, `workspace-${width}x${height}-after.png`), fullPage: true });
+      for (const path of ['/profile', '/programs', '/outreach']) {
+        await page.goto(base + path);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false,
+          `${path} overflows at ${width}x${height}`);
+      }
+      check('profile, programs and outreach fit a 320px viewport');
+      await page.goto(base + '/workspace');
+    }
+    if (width === 390) {
+      const openNavigation = page.getByRole('button', { name: 'Open navigation' });
+      const openedAt = Date.now();
+      await openNavigation.click();
+      await page.getByRole('dialog', { name: 'Navigation' }).waitFor();
+      process.stdout.write(`METRIC mobile drawer click-to-visible ${Date.now() - openedAt}ms\n`);
+      assert.equal(await openNavigation.getAttribute('aria-expanded'), 'true');
+      await page.keyboard.press('Escape');
+      await page.getByRole('dialog', { name: 'Navigation' }).waitFor({ state: 'hidden' });
+      assert.equal(await openNavigation.getAttribute('aria-expanded'), 'false');
+      assert.equal(await openNavigation.evaluate(node => node === document.activeElement), true);
+      const bottom = page.getByRole('navigation', { name: 'Mobile quick navigation' });
+      await bottom.getByRole('link', { name: 'Profile' }).click();
+      await page.waitForURL(/\/profile/);
+      await bottom.getByRole('link', { name: 'Find matches' }).click();
+      await page.waitForURL(/\/workspace/);
+      check('mobile drawer keyboard close and bottom navigation');
+    }
+    if (width === 1366) {
+      const sidebar = page.getByRole('complementary', { name: 'Research sidebar' });
+      const collapsedAt = Date.now();
+      await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+      assert.equal(await sidebar.getAttribute('data-collapsed'), 'true');
+      process.stdout.write(`METRIC desktop sidebar click-to-state ${Date.now() - collapsedAt}ms\n`);
+      await page.getByRole('button', { name: 'Expand sidebar' }).click();
+      assert.equal(await sidebar.getAttribute('data-collapsed'), 'false');
+      check('desktop sidebar collapses and expands');
+    }
+    if (width === 390 || width === 1366) {
+      await delay(1000);
+      const metrics = await page.evaluate(() => ({ ...window.__gradreachMetrics,
+        navigationMs: performance.getEntriesByType('navigation')[0]?.duration ?? null }));
+      await page.screenshot({ path: join(artifacts, `workspace-${width}x${height}-after.png`), fullPage: true });
+      process.stdout.write(`METRIC workspace ${width}x${height} ${JSON.stringify(metrics)}\n`);
+    }
+    check(`workspace ${width}x${height} has no horizontal overflow`);
+  }
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.waitForURL(/\/login/);
+  await page.goto(base + '/workspace');
+  await page.waitForURL(/\/login/);
+  check('sign out revokes protected access');
+  assert.deepEqual(errors, [], 'Browser JavaScript errors');
+  check('no uncaught browser errors');
+  process.stdout.write(`Browser checks passed: ${passed}\n`);
+} catch (error) {
+  process.stderr.write(`Browser check failed at ${currentStep}: ${error instanceof Error ? error.message : String(error)}\n`);
+  throw error;
+} finally {
+  await browser?.close();
+  server.kill();
+  await delay(1000);
+  await db.dropDatabase();
+  await client.close();
+  await rm(mailbox, { recursive: true, force: true });
+}

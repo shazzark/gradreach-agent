@@ -9,7 +9,8 @@
   },
   "scripts": {
     "test": "node --experimental-strip-types --test",
-    "test:mongodb": "node --experimental-strip-types --import ./scripts/enable-mongodb-integration.ts --test --test-concurrency=1 test/mongo-storage.integration.test.ts test/live-discovery.integration.test.ts test/extraction-store.integration.test.ts test/phase18.integration.test.ts test/phase19.integration.test.ts test/usage.integration.test.ts test/subscription.integration.test.ts test/production-pool.integration.test.ts",
+    "test:mongodb": "node --experimental-strip-types --import ./scripts/enable-mongodb-integration.ts --test test/account-auth.integration.test.ts && node --experimental-strip-types --import ./scripts/enable-mongodb-integration.ts --test --test-concurrency=1 test/mongo-storage.integration.test.ts test/live-discovery.integration.test.ts test/extraction-store.integration.test.ts test/phase18.integration.test.ts test/phase19.integration.test.ts test/usage.integration.test.ts test/subscription.integration.test.ts test/production-pool.integration.test.ts",
+    "test:e2e": "node scripts/browser-e2e.mjs",
     "test:watch": "node --experimental-strip-types --test --watch",
     "typecheck": "tsc --noEmit",
     "build:server": "tsc -p tsconfig.build.json",
@@ -47,6 +48,7 @@
     "debug:leads-draft-preview": "node --experimental-strip-types src/interfaces/preview-candidate-03-draft.ts"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^22.15.0",
     "@types/react": "^19.3.0",
@@ -57,8 +59,8 @@
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
-    "mongodb": "^7.7.0",
-    "next": "^16.4.3",
+    "mongodb": "^7.10.1",
+    "next": "^16.5.2",
     "next-auth": "^5.0.0-beta.32",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
