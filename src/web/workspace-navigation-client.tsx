@@ -3,7 +3,7 @@
 import { useStopLiveUpdates } from './live-updates.tsx';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { signOutAction } from '../../app/actions.ts';
 import { activeGoal, isWorkspaceNavigationActive, workspaceGoals, workspaceNavigation } from './workspace-navigation.ts';
 
@@ -13,7 +13,12 @@ export function WorkspaceNavigation() {
   const params = useSearchParams();
   const current = activeGoal(pathname, params.get('view'));
   const [open, setOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const drawerTrigger = useRef<HTMLButtonElement>(null);
+  const drawerClose = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLElement>(null);
   const menu = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -39,13 +44,49 @@ export function WorkspaceNavigation() {
 
   useEffect(() => setOpen(false), [pathname, params]);
 
-  return <header className="sticky top-0 z-40 border-b border-line bg-white">
+  useEffect(() => setDrawerOpen(false), [pathname, params]);
+  useEffect(() => {
+    if (!drawerOpen) return;
+    drawerClose.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [drawerOpen]);
+
+  function handleDrawerKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+    if (event.key === 'Escape') {
+      setDrawerOpen(false);
+      drawerTrigger.current?.focus();
+    }
+    if (event.key !== 'Tab' || !drawer.current) return;
+    const focusable = Array.from(drawer.current.querySelectorAll<HTMLElement>('a, button:not([disabled])'));
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+  }
+
+  const toolLinks = workspaceNavigation.filter(item => item.href !== '/workspace');
+  const tools = (close: () => void, compact = false) => toolLinks.map(({ href, label }) => {
+    const active = !pathname.startsWith('/profile/usage') && isWorkspaceNavigationActive(pathname, href);
+    return <Link key={href} href={href} onClick={close} aria-current={active ? 'page' : undefined} aria-label={compact ? label : undefined}
+      title={compact ? label : undefined}
+      className={`flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-ink no-underline hover:bg-paper aria-[current=page]:bg-green-soft ${compact ? 'justify-center' : ''}`}>
+      {compact ? label.slice(0, 1) : label}
+    </Link>;
+  });
+
+  return <><header className="sticky top-0 z-40 border-b border-line bg-white">
     <div className="mx-auto grid max-w-[1280px] grid-cols-[1fr_auto] items-center gap-y-2 px-4 py-3 sm:px-6 md:grid-cols-[1fr_auto_1fr] lg:px-8">
-      <Link href="/workspace" className="inline-flex items-center gap-2 justify-self-start font-display text-xl font-extrabold tracking-tight text-green-dark no-underline">
+      <div className="flex items-center gap-2">
+      <button ref={drawerTrigger} type="button" aria-label="Open navigation" aria-controls="mobile-navigation" aria-expanded={drawerOpen}
+        onClick={() => setDrawerOpen(true)} className="grid min-h-11 min-w-11 place-items-center rounded-xl text-xl hover:bg-paper md:hidden">☰</button>
+      <Link href="/workspace" aria-label="GradReach home" className="inline-flex items-center gap-2 justify-self-start font-display text-xl font-extrabold tracking-tight text-green-dark no-underline">
         <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-green text-white">G</span>
-        GradReach
+        <span className="hidden sm:inline">GradReach</span>
       </Link>
-      <nav aria-label="Goals" className="order-last col-span-full flex justify-center rounded-full bg-paper p-1 md:order-none md:col-span-1">
+      </div>
+      <nav aria-label="Goals" className="order-last col-span-full hidden justify-center rounded-full bg-paper p-1 md:order-none md:col-span-1 md:flex">
         {workspaceGoals.map(({ href, label }) => <Link key={href} href={href}
           aria-current={current === href ? 'page' : undefined}
           className={`flex min-h-10 flex-auto items-center justify-center whitespace-nowrap rounded-full px-2 text-[13px] font-semibold no-underline sm:px-5 sm:text-sm ${current === href ? 'bg-green-dark text-white' : 'text-ink hover:bg-green-soft'}`}>
@@ -65,13 +106,7 @@ export function WorkspaceNavigation() {
           <nav aria-label="Research tools and settings">
             <Link href="/profile/plan" onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-ink no-underline hover:bg-paper">My plan</Link>
             <Link href="/profile/usage" onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-ink no-underline hover:bg-paper">My usage</Link>
-            {workspaceNavigation.filter(item => item.href !== '/workspace').map(({ href, label }) => {
-              const active = !pathname.startsWith("/profile/usage") && isWorkspaceNavigationActive(pathname, href);
-              return <Link key={href} href={href} onClick={() => setOpen(false)} aria-current={active ? 'page' : undefined}
-                className="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-ink no-underline hover:bg-paper aria-[current=page]:bg-green-soft">
-                {label}
-              </Link>;
-            })}
+            {tools(() => setOpen(false))}
           </nav>
           <form action={signOutAction} onSubmit={stopUpdates} className="mt-1 border-t border-line pt-1">
             <button type="submit" className="min-h-11 w-full rounded-xl px-3 text-left text-sm font-semibold text-red hover:bg-red-soft">Sign out</button>
@@ -79,5 +114,34 @@ export function WorkspaceNavigation() {
         </div>
       </div>
     </div>
-  </header>;
+  </header>
+    <aside id="workspace-sidebar" data-collapsed={sidebarCollapsed} className={`fixed bottom-0 left-0 top-[69px] z-30 hidden overflow-y-auto border-r border-line bg-white p-2 lg:block ${sidebarCollapsed ? 'w-[4.5rem]' : 'w-56'}`} aria-label="Research sidebar">
+      <button type="button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!sidebarCollapsed}
+        onClick={() => setSidebarCollapsed(!sidebarCollapsed)} className="mb-2 min-h-11 w-full rounded-xl px-3 text-left text-sm font-semibold hover:bg-paper">
+        {sidebarCollapsed ? '»' : '« Collapse'}
+      </button>
+      <nav aria-label="Research tools" className="grid gap-1">{tools(() => {}, sidebarCollapsed)}</nav>
+    </aside>
+    <div className={drawerOpen ? 'fixed inset-0 z-50 md:hidden' : 'hidden'}>
+      <button type="button" tabIndex={-1} aria-label="Close navigation" onClick={() => setDrawerOpen(false)} className="absolute inset-0 bg-ink/50"/>
+      <aside ref={drawer} id="mobile-navigation" role="dialog" aria-modal="true" aria-label="Navigation" onKeyDown={handleDrawerKeyDown}
+        className="relative h-full w-[min(20rem,85vw)] overflow-y-auto bg-white p-4 shadow-xl">
+        <div className="mb-4 flex items-center justify-between"><strong className="font-display text-lg">GradReach</strong>
+          <button ref={drawerClose} type="button" onClick={() => { setDrawerOpen(false); drawerTrigger.current?.focus(); }} className="min-h-11 rounded-xl px-3 font-semibold hover:bg-paper">Close</button>
+        </div>
+        <nav aria-label="Mobile goals" className="grid gap-1 border-b border-line pb-3">
+          {workspaceGoals.map(item => <Link key={item.href} href={item.href} onClick={() => setDrawerOpen(false)} aria-current={current === item.href ? 'page' : undefined}
+            className="flex min-h-11 items-center rounded-xl px-3 font-semibold text-ink no-underline hover:bg-paper aria-[current=page]:bg-green-soft">{item.label}</Link>)}
+        </nav>
+        <nav aria-label="Mobile research tools" className="grid gap-1 pt-3">{tools(() => setDrawerOpen(false))}</nav>
+      </aside>
+    </div>
+    <nav aria-label="Mobile quick navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+      {[...workspaceGoals, { href: '/profile', label: 'Profile' }, { href: '/discovery', label: 'Search' }].map(item => {
+        const active = item.href.startsWith('/workspace') ? current === item.href : isWorkspaceNavigationActive(pathname, item.href);
+        return <Link key={item.href} href={item.href} aria-current={active ? 'page' : undefined}
+          className={`flex min-h-14 min-w-0 items-center justify-center px-1 text-center text-[11px] leading-tight font-semibold no-underline ${active ? 'bg-green-soft text-green-dark' : 'text-ink'}`}>{item.label}</Link>;
+      })}
+    </nav>
+  </>;
 }

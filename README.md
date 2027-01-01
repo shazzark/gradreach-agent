@@ -35,6 +35,8 @@ Use `npm run dev` for development. For production, run `npm run build` and `npm 
 
 For the web-only Fly.io configuration and deployment checklist, see [the Fly.io runbook](docs/deployment-fly.md). The deployment has not yet been verified against live services.
 
+For isolated local checks, see the [Windows testing guide](docs/local-testing-guide.md), the [Phase 23 test report](docs/phase-23-end-to-end-testing.md), the [Phase 24 readiness report](docs/phase-24-launch-readiness.md), and the [launch checklist](docs/launch-checklist.md). Fixture tests do not verify live Gemini, mail delivery, payments, or Fly.io operation.
+
 `npm run test:mongodb` is opt-in. It writes and drops named test collections and must only target an isolated disposable `gradreach_test` database through `MONGODB_TEST_URI`. Never point it at personal or production data. Authentication and reset integration tests have separate opt-ins described in their test files.
 
 ## Configuration

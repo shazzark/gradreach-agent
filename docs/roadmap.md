@@ -15,8 +15,8 @@ This is the numbered roadmap for the account-based product. Implementation and l
 | 20 | [Usage tracking and administration](phase-20-usage.md) | Implemented. Account metering, owner overview, spending reservations and alerts. |
 | 21 | [Subscriptions and monetization](phase-21-subscriptions.md) | Paystack Nigeria test passes implemented. Manual renewal only. Live checkout and pricing require business approval. |
 | 22 | [Production readiness and scaling](phase-22-production.md) | Readiness checks and operating guidance implemented. Deployment and production load verification remain separate. |
-| 23 | End-to-end testing, security and recovery | Local checkpoint reported. Finish account isolation, discovery and recovery journeys, provider failures, reconnects, spending and outreach safeguards. Record fixture and live results separately. |
-| 24 | UX, onboarding and release preparation | Local checkpoint reported. Verify sticky navigation, responsive layouts, onboarding, keyboard and screen-reader use, performance, patched Docker image and release checklist. |
+| 23 | [End-to-end testing, security and recovery](phase-23-end-to-end-testing.md) | Local checkpoint reported. Finish account isolation, discovery and recovery journeys, provider failures, reconnects, spending and outreach safeguards. Record fixture and live results separately. |
+| 24 | [UX, onboarding and release preparation](phase-24-launch-readiness.md) | Local checkpoint reported. Verify sticky navigation, responsive layouts, onboarding, keyboard and screen-reader use, performance, patched Docker image and release checklist. |
 | 25 | [Google registration, sign-in and account linking](phase-25-google-signin.md) | Planned. Preserve password accounts and require proof of ownership before linking. |
 | 26 | Student design system and redesign | Planned. Unify public, desktop, mobile and assistant experiences. Retain accessible navigation from Phase 24. |
 | 27 | Administrative backend | Planned. Server-side permissions, least privilege, auditable actions, account suspension, session revocation and owner protection. |

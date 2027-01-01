@@ -15,6 +15,9 @@ reports
 uploads
 .gmail-connect-*
 .playwright-mcp
+.playwright-browsers
+test-results
+.npm-cache
 .codex
 coverage
 *.log

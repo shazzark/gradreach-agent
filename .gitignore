@@ -26,3 +26,6 @@ Thumbs.db
 .gmail-connect-*
 
 .playwright-mcp/
+.npm-cache/
+test-results/
+.playwright-browsers/

@@ -13,6 +13,7 @@ import { ui } from './ui-classes.ts';
 import { discoverOpportunitiesAction } from '../../app/actions.ts';
 import { applicationHandoff, compareMatches, labels, tasks, type Match } from './journey-model.ts';
 import { OpportunitySearchButton } from './live-updates.tsx';
+import { nextOnboardingStep } from './onboarding.ts';
 
 type Props = {
   selected: string; requestId: string; interests: string[]; configured: boolean; items: Match[]; progress: JourneyItem[];
@@ -77,6 +78,8 @@ export function Journey({ selected, requestId, interests, configured, items, pro
     ? 'Verify the source with the institution before starting.'
     : active.priority.gaps[0]);
   const needsTargets = !countries.length || !interests.length;
+  const onboarding = view === 'find' ? nextOnboardingStep({ profileIncomplete: setup,
+    hasTargets: !needsTargets, opportunityCount: items.length, progress: optimistic }) : null;
   const chip = 'min-w-0 max-w-full break-words rounded-full border border-line px-4 py-2 text-sm font-semibold bg-white hover:border-green aria-pressed:bg-green-dark aria-pressed:text-white';
   const clear = () => { setFocus(''); setQuery(''); setDegree(false); setFunding(false); setCountry(''); setDated(false); setStage(''); };
   return <main className="mx-auto max-w-6xl py-8 sm:py-12">
@@ -85,6 +88,12 @@ export function Journey({ selected, requestId, interests, configured, items, pro
       <h1 className="mb-3 mt-2 font-display text-3xl font-bold tracking-tight sm:text-4xl">
         {view === 'find' ? 'Find MSc programs and funding' : view === 'saved' ? 'Saved opportunities' : 'Your applications'}
       </h1>
+      {onboarding && <aside className={ui.panel + ' my-5'} aria-label="Getting started">
+        <p className={ui.eyebrow}>Getting started · step {onboarding.completed + 1} of 7</p>
+        <h2 className="mt-2 font-display text-lg font-semibold">{onboarding.step.label}</h2>
+        <p className="my-2 text-sm text-muted">{onboarding.step.detail}</p>
+        <Link href={onboarding.step.href} className={ui.secondaryButton}>{onboarding.step.action}</Link>
+      </aside>}
       {view === 'find' ? <div className={ui.panel + ' mt-5'}>
         <div className={ui.cardTopline}>
           <h2 className="font-display text-lg font-semibold">New web search</h2>
