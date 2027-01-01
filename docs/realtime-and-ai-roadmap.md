@@ -1,6 +1,6 @@
 # GradReach after PR #23
 
-The [complete roadmap](roadmap.md) continues through Phase 22. Usage tracking and administration belong to Phase 20.
+The [complete roadmap](roadmap.md) continues through Phase 34. Usage tracking and administration belong to Phase 20.
 
 [Phase 14](phase-14-live-discovery.md) supersedes earlier website provider and startup instructions. Web search uses Gemini only. The live provider and hosted rollout remain unverified.
 
