@@ -1,6 +1,6 @@
 # GradReach Agent
 
-See the [roadmap through Phase 24](docs/roadmap.md).
+See the [roadmap through Phase 34](docs/roadmap.md) and the [Google sign-in setup guide](docs/phase-25-google-signin.md).
 
 GradReach helps applicants research MSc opportunities, professors, and funding using source-backed information. Search results require review before they can be used for outreach. Program eligibility and funding remain unclear when evidence is missing.
 
