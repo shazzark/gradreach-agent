@@ -1,4 +1,4 @@
-﻿# Phase 24 · Product and launch readiness
+# Phase 24 · Product and launch readiness
 
 ## Verdict
 
