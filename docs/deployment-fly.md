@@ -2,7 +2,7 @@
 
 This runbook prepares the account-based website for a Fly.io deployment. The deployment has not been verified against a real Fly app, Atlas cluster, mail provider, or search provider. Review security and operations before making it public. Per-user Gmail connection, automated delivery, reply synchronization, and complete program-first discovery remain unfinished.
 
-The compiled Node server hosts Next.js and Socket.IO together. It launches no workers. Keep `OUTREACH_SENDING_ENABLED`, `GRADREACH_DISCOVERY_SCHEDULER_ENABLED`, `GRADREACH_DEV_BYPASS_AUTH`, and `MONGODB_TEST_URI` unset. Do not start those workers separately. Web search uses Gemini only. See [Phase 14](phase-14-live-discovery.md) for WebSocket and polling checks.
+The compiled Node server hosts Next.js and Socket.IO together. It launches no workers. Keep `OUTREACH_SENDING_ENABLED`, `GRADREACH_DISCOVERY_SCHEDULER_ENABLED`, `GRADREACH_DEV_BYPASS_AUTH`, and `MONGODB_TEST_URI` unset. Do not start those workers separately. Use the [web beta guide](web-beta.md) for DeepSeek and Brave. The Google configuration below is for Gemini deployments. See [Phase 14](phase-14-live-discovery.md) for WebSocket and polling checks.
 
 ## Create the app and configure secrets
 

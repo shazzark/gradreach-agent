@@ -1,3 +1,4 @@
+import { useDeepSeek } from './deepseek.ts';
 import { UsageLimitError, type UsageMeter } from './usage.ts';
 import { BraveSearchProvider, type SearchOptions, type SearchPage, type SearchProvider } from './brave-search-provider.ts';
 import { GeminiSearchError, GeminiSearchProvider } from './gemini-search-provider.ts';
@@ -5,7 +6,7 @@ import type { SearchNotice } from '../domain/search-notices.ts';
 import { safeFailureRecord } from './sanitized-failure.ts';
 
 export function searchConfigured(): boolean {
-  return Boolean(process.env.GEMINI_SEARCH_API_KEY?.trim());
+  return Boolean((useDeepSeek() ? process.env.SEARCH_PROVIDER_API_KEY : process.env.GEMINI_SEARCH_API_KEY)?.trim());
 }
 
 async function page(provider: SearchProvider, query: string, options: SearchOptions): Promise<SearchPage> {
@@ -43,7 +44,7 @@ class SingleProvider implements SearchProvider {
     try {
       return await page(this.provider, query, options);
     } catch (error) {
-      options.onNotice?.(this.providerName === 'gemini' ? geminiIssue(error)
+      options.onNotice?.(error instanceof UsageLimitError ? 'usage_limit' : this.providerName === 'gemini' ? geminiIssue(error)
         : safeFailureRecord(error).kind === 'rate_limited' ? 'brave_limited' : 'brave_failed');
       throw error;
     }
@@ -90,18 +91,37 @@ export class SearchWithBackup implements SearchProvider {
   }
 }
 
+// Web and scheduled searches reserve one request per dispatch. No retries outside the meter.
+class MeteredBraveSearch extends BraveSearchProvider {
+  private readonly meter: UsageMeter;
+
+  constructor(meter: UsageMeter) {
+    super(process.env.SEARCH_PROVIDER_API_KEY?.trim());
+    this.meter = meter;
+  }
+
+  override async searchPage(query: string, options: SearchOptions = {}): Promise<SearchPage> {
+    return this.meter.measure('search', 'brave-search', async report => {
+      const result = await super.searchPage(query, { ...options, singleAttempt: true });
+      report({ promptTokenCount: 0, candidatesTokenCount: 0, groundingQueries: 1 });
+      return result;
+    });
+  }
+}
+
 // Account searches never fall back to a second provider or use the drafting key.
 export function createSearchProvider(usage?: UsageMeter): SearchProvider {
   const model = process.env.GEMINI_SEARCH_MODEL?.trim() || 'gemini-3.5-flash';
   // The scheduler can construct a provider when no search is due. Enforce the meter at dispatch.
   const meter: UsageMeter = usage ?? { async measure() { throw new Error('Usage tracking unavailable'); } };
+  if (useDeepSeek()) return new SingleProvider(new MeteredBraveSearch(meter));
   return new SingleProvider(new GeminiSearchProvider(process.env.GEMINI_SEARCH_API_KEY?.trim() ?? '', model, fetch, meter));
 }
 
 export function createCliSearchProvider(): SearchProvider {
   const key = process.env.GEMINI_SEARCH_API_KEY?.trim();
   const brave = process.env.SEARCH_PROVIDER_API_KEY?.trim();
-  if (!key) return new SingleProvider(new BraveSearchProvider(brave));
+  if (useDeepSeek() || !key) return new SingleProvider(new BraveSearchProvider(brave));
   const model = process.env.GEMINI_SEARCH_MODEL?.trim() || 'gemini-2.5-flash';
   const primary = new GeminiSearchProvider(key, model);
   return brave ? new SearchWithBackup(primary, new BraveSearchProvider(brave)) : new SingleProvider(primary);

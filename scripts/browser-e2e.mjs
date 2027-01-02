@@ -34,7 +34,7 @@ const server = spawn(process.execPath, ['--import', pathToFileURL(resolve('scrip
     AUTH_TRUST_HOST: 'true', AUTH_SECRET: randomBytes(48).toString('hex'),
     MONGODB_URI: uri, MONGODB_DATABASE: 'gradreach_browser_test',
     RESEND_API_KEY: 'synthetic-browser-fixture', AUTH_MAIL_FROM: 'GradReach Test <test@example.test>',
-    GRADREACH_E2E_MAIL_DIR: mailbox, GEMINI_SEARCH_API_KEY: '', LLM_PROVIDER_API_KEY: '',
+    GRADREACH_E2E_MAIL_DIR: mailbox, DEEPSEEK_API_KEY: '', SEARCH_PROVIDER_API_KEY: '', GRADREACH_AI_PROVIDER: '', GEMINI_SEARCH_API_KEY: '', LLM_PROVIDER_API_KEY: '',
     PAYSTACK_TEST_SECRET_KEY: '', OUTREACH_SENDING_ENABLED: 'false',
     GRADREACH_DISCOVERY_SCHEDULER_ENABLED: 'false', GRADREACH_DEV_BYPASS_AUTH: 'false',
   }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });

@@ -10,7 +10,7 @@ import { ui } from './ui-classes.ts';
 import { manualSearchDisabledReason } from './manual-web-search-view.ts';
 
 const messages: Partial<Record<JobProgressStage, string>> = {
-  starting: 'Preparing search', searching: 'Searching with Gemini', fetching_pages: 'Checking research pages',
+  starting: 'Preparing search', searching: 'Searching the web', fetching_pages: 'Checking research pages',
   saving_candidates: 'Saving matches for review', persisting_checks: 'Saving source checks',
 };
 
@@ -64,9 +64,9 @@ export function ManualWebSearch({ countries, fields, researchInterests, provider
       </label>
       <button type="submit" className={ui.primaryButton + ' mt-4 w-full rounded-full'} disabled={Boolean(reason)}
         aria-describedby={reason ? 'manual-search-status' : undefined}>
-        {active ? 'Searching…' : 'Find professors with Gemini'}
+        {active ? 'Searching…' : 'Find professors online'}
       </button>
-      <p className="my-4 text-sm leading-6 text-muted">Gemini searches the web using your country, fields and interests below. Keep personal details out of your preferences. <Link href="/privacy" className="underline">Privacy</Link></p>
+      <p className="my-4 text-sm leading-6 text-muted">GradReach searches the web using your country, fields and interests below. Keep personal details out of your preferences. <Link href="/privacy" className="underline">Privacy</Link></p>
       <div id="manual-search-status" role="status" aria-live="polite" className="mt-2 text-sm text-muted">
         {active ? <span className="inline-flex items-center gap-2 text-green">
           <span aria-hidden="true" className="size-2 rounded-full bg-green motion-safe:animate-pulse"/>

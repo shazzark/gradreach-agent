@@ -99,7 +99,7 @@ const metrics: [keyof Totals, string, string][] = [
   ['registrations', 'New registrations', 'users'], ['active', 'Active users', 'users?filter=active'],
   ['searches', 'Searches performed', 'discovery'], ['professors', 'Professors saved', 'professors'],
   ['programs', 'Programs extracted', 'programs'], ['scholarships', 'Scholarships extracted', 'scholarships'],
-  ['gemini', 'Gemini requests', 'ai/requests'], ['cost', 'Estimated AI cost (USD)', 'ai/costs'],
+  ['gemini', 'AI and search requests', 'ai/requests'], ['cost', 'Estimated AI cost (USD)', 'ai/costs'],
   ['unknown', 'Unpriced requests', 'ai/requests?filter=unpriced'], ['success', 'Successful HTTP requests', 'requests?category=http&status=success'],
   ['failed', 'Failed HTTP requests', 'requests?category=http&status=failed'], ['mail', 'Mail failures', 'email'],
   ['security', 'Security incidents', 'incidents?category=security'], ['open', 'Unresolved incidents opened', 'incidents?filter=unresolved'],

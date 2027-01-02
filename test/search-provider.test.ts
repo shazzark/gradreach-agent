@@ -63,3 +63,38 @@ test('a model display name instead of an API ID produces guidance without a netw
     process.env = original;
   }
 });
+
+test('DeepSeek discovery uses Brave for web, scheduled and CLI searches without falling through to Gemini', async t => {
+  const original = process.env;
+  t.after(() => { process.env = original; });
+  process.env = { NODE_ENV:'test', GRADREACH_AI_PROVIDER:'deepseek', DEEPSEEK_API_KEY:'chat',
+    GEMINI_SEARCH_API_KEY:'legacy', SEARCH_PROVIDER_API_KEY:' ' };
+  assert.equal(searchConfigured(), false);
+  assert.equal(createCliSearchProvider().providerName, 'brave');
+  process.env.SEARCH_PROVIDER_API_KEY = 'search';
+  assert.equal(searchConfigured(), true);
+  const actions: unknown[] = [];
+  let limited = false;
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    assert.equal(url.origin, 'https://api.search.brave.com');
+    assert.equal(new Headers(init.headers).get('X-Subscription-Token'), 'search');
+    assert.equal(init.redirect, 'error');
+    actions.push('fetch');
+    if (limited) return Response.json({}, { status:429 });
+    return Response.json({web:{results:[{title:'University',url:'https://example.edu/',description:'Research'}]}});
+  });
+  await assert.rejects(createSearchProvider().search('test'));
+  const provider = createSearchProvider({
+    async measure(kind, model, operation) {
+      actions.push(kind + '/' + model);
+      return operation(metadata => actions.push(metadata));
+    }
+  });
+  assert.equal(provider.providerName, 'brave');
+  assert.equal((await provider.search('test'))[0]?.provider, 'brave');
+  assert.deepEqual(actions, ['search/brave-search','fetch',{promptTokenCount:0,candidatesTokenCount:0,groundingQueries:1}]);
+  actions.length = 0;
+  limited = true;
+  await assert.rejects(provider.search('test', {onNotice:code => actions.push(code)}));
+  assert.deepEqual(actions, ['search/brave-search','fetch','brave_limited']);
+});

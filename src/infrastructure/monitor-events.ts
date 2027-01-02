@@ -50,7 +50,7 @@ export function monitorDocument(input: MonitorInput): MonitorEvent {
   if (userId && uuid.test(userId)) event.userId = userId;
   if (requestId && uuid.test(requestId)) event.requestId = requestId;
   if (input.reason) event.reason = label(input.reason);
-  if (input.model && /^gemini-[a-z0-9.-]{1,93}$/.test(input.model)) event.model = input.model;
+  if (input.model && /^(?:(?:gemini|deepseek)-[a-z0-9.-]{1,93}|brave-search)$/.test(input.model)) event.model = input.model;
   for (const field of ['durationMs', 'httpStatus', 'input', 'output', 'thinking', 'queries', 'cost'] as const) {
     const value = input[field];
     if (value !== undefined && Number.isSafeInteger(value) && value >= 0) event[field] = value;
@@ -77,7 +77,7 @@ async function ensureIndexes(db: Db) {
 export async function recordEvent(db: Db, input: MonitorInput, usageId?: string) {
   try {
     const event = monitorDocument(input);
-    if (input.category === 'gemini' && usageId && uuid.test(usageId)) event._id = usageId;
+    if (['gemini','brave','deepseek'].includes(input.category) && usageId && uuid.test(usageId)) event._id = usageId;
     await ensureIndexes(db);
     await db.collection<MonitorEvent>('monitor_events').insertOne(event, { timeoutMS: 1500 });
     if (event.status === 'failed') await observeFailure(db, event);

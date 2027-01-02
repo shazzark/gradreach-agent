@@ -235,6 +235,7 @@ export class BraveSearchProvider implements SearchProvider {
     try {
       return await this.fetchImpl(url, {
         headers: { Accept: 'application/json', 'X-Subscription-Token': token },
+        redirect: 'error',
         signal: AbortSignal.timeout(15_000),
       });
     } catch (error) {

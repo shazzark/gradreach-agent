@@ -73,7 +73,7 @@ test('standalone recovery retries the workspace by default or login for failed s
 test('profile controls submit pending values and guide hostless countries to open-web search', async () => {
   const { ResearchPreferencesEditor } = await import('../src/web/research-preferences-editor.tsx');
   const html = renderToStaticMarkup(createElement(ResearchPreferencesEditor, { countries: ['Holy See'], interests: [] }));
-  assert.match(html, /Gemini searches the web/);
+  assert.match(html, /GradReach searches the web/);
   assert.doesNotMatch(html, /allowlist|hybrid/i);
   assert.equal(html.match(/name="targetCountry"/g)?.length, 2);
   assert.match(html, /name="researchInterest"/);

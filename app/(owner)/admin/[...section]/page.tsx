@@ -131,10 +131,10 @@ export default async function Investigation({params,searchParams}:Props){
     </details>
     {ai && !!totals?.failed && <details className={ui.panel}>
       <summary className="cursor-pointer font-semibold">Troubleshoot failed requests</summary>
-      <p className="mt-3">404 · Check the exact model ID and generateContent support for the configured API key.</p>
-      <p>429 · Check the project’s minute and daily limits. For web requests, check Search grounding separately. A zero allowance blocks searches even with text quota remaining.</p>
+      <p className="mt-3">404 · Check the exact model ID and endpoint support for the configured API key.</p>
+      <p>429 · Check the project’s minute and daily limits. For web requests, check Brave or Google Search limits separately. A zero allowance blocks searches even with text quota remaining.</p>
       <p>Unpriced means the cost is unknown. It does not indicate a billing error.</p>
-      <a className={link} href="https://aistudio.google.com/rate-limit">Check project limits ↗</a>
+      <a className={link} href="https://aistudio.google.com/rate-limit">Google limits ↗</a> · <a className={link} href="https://platform.deepseek.com/">DeepSeek ↗</a> · <a className={link} href="https://api-dashboard.search.brave.com/">Brave ↗</a>
     </details>}
     {days.length>0&&<details className={ui.panel}><summary className="cursor-pointer font-semibold">Trend · latest 14 active dates</summary>
       {days.map(d=><div key={d._id} className="my-3 text-sm">{d._id} · {d.total} total · {d.failed} failed {ai?' · '+d.tokens+' tokens · '+money(d.cost)+' priced portion':''} {d.avg!=null?Math.round(d.avg)+' ms':''}

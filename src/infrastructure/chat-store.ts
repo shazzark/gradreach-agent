@@ -4,7 +4,7 @@ import type { AssistantReply } from '../web/assistant.ts';
 
 export type ChatTurn = AssistantReply & {
   question: string;
-  mode: 'local' | 'gemini' | 'web';
+  mode: 'local' | 'gemini' | 'web' | 'deepseek' | 'deepseek_web';
   sources: { url: string; title: string }[];
 };
 

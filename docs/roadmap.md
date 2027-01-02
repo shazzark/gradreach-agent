@@ -1,5 +1,7 @@
 # GradReach roadmap
 
+Web release order: 32E for private testing, then 34 for public launch. Phase 33 is optional. Start independent algorithm development after publication.
+
 This is the numbered roadmap for the account-based product. Implementation and live rollout are separate milestones. Older planning files describe their original milestones.
 
 | Phase | Scope | Implementation and remaining verification |
@@ -27,8 +29,21 @@ This is the numbered roadmap for the account-based product. Implementation and l
 | 32 | Installable progressive web app | [PWA](phase-26-31-32-workspace.md) includes install guidance, icons, offline recovery and worker updates. Verify installation on physical devices. |
 | 32B | [Ask GradReach](phase-32b-chat.md) | Account history, local answers, Gemini and explicit web grounding. Live provider checks pending. |
 | 32C | [Owner monitoring and diagnostics](phase-32c-monitoring.md) | Request and account investigation, service drilldowns, incidents, reports, Telegram, external health probe and optional owner MFA. Live validation pending. |
+| 32D | Advanced spending controls | Deferred until after publication. Keep existing usage protections. |
+| 32E | [DeepSeek and Brave web beta](web-beta.md) | Implemented for testing. Provider access and the live student journey need verification before sharing. |
 | 33 | Android and iOS | Future. Evaluate PWA adoption before committing to native apps. Validate sign-in, deep links, accessibility, notifications and store privacy disclosures. |
 | 34 | Public launch and growth | Future. Stage rollout, verify live integrations, recovery and rollback, monitor reliability and measure onboarding with consent. |
+| 35 | Provider architecture review | After publication, use beta evidence to evaluate quality, reliability, portability and costs. Provider selection moved forward to 32E. |
+| 36 | Academic crawler | Crawl permitted official sources with rate limits, robots rules and provenance. |
+| 37 | Academic database | Deduplicate institutions, programs, professors and funding records with source history. |
+| 38 | Independent search | Index public records and benchmark retrieval against known academic queries. |
+| 39 | Matching algorithms | Extend Phase 15 rules with explainable ranking and explicit handling of missing evidence. |
+| 40 | Source verification | Check changed, expired and conflicting information. |
+| 41 | Independent answers | Answer from indexed evidence with citations and abstain when unsupported. |
+| 42 | Self-hosted model experiments | Measure quality, privacy, latency and cost. |
+| 43 | Specialized ranking | Evaluate consented examples against deterministic baselines. |
+| 44 | Training decision | Revisit Phase 17 only if measured improvements justify training. |
+
 
 ## Design and administration direction
 

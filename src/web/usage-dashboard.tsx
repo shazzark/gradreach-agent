@@ -36,7 +36,7 @@ export async function UsageDashboard({ project }: { project: boolean }) {
   const path = project ? '/profile/usage/admin' : '/profile/usage';
   return <main className="mx-auto max-w-6xl pb-8">
     <ResearchHeading title={project ? 'Project usage' : 'My usage'}
-      description={`Gemini research activity for ${month} · UTC. ${project ? 'All accounts, identified by private references.' : 'Only your account is shown.'}`}
+      description={`AI and search activity for ${month} · UTC. ${project ? 'All accounts, identified by private references.' : 'Only your account is shown.'}`}
       action={project ? 'My usage' : 'Find opportunities'} href={project ? '/profile/usage' : '/programs'}/>
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
       <a href={path} className={ui.secondaryButton}>Refresh usage</a>
@@ -82,6 +82,6 @@ export async function UsageDashboard({ project }: { project: boolean }) {
         {!!r.missingTokens && <p className="text-sm text-muted">Incomplete token data for {r.missingTokens} requests.</p>}
       </article>)}
     </div>
-    <p className="mt-6 text-sm text-muted">Covers manual and scheduled Gemini research, chat and extraction retries since tracking began. Local tools and offline assistant answers are excluded.</p>
+    <p className="mt-6 text-sm text-muted">Covers manual and scheduled AI and search, chat and extraction retries since tracking began. Local tools and offline assistant answers are excluded.</p>
   </main>;
 }

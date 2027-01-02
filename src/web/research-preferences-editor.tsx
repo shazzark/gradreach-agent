@@ -36,7 +36,7 @@ export function ResearchPreferencesEditor({ countries: initialCountries, interes
   const [countries, setCountries] = useState(initialCountries);
   const [interests, setInterests] = useState(initialInterests);
   return <div className="grid min-w-0 gap-4 md:grid-cols-2">
-    <p className="text-sm text-muted md:col-span-2">Gemini searches the web using these countries and research interests. Keep personal information out of search terms.</p>
+    <p className="text-sm text-muted md:col-span-2">GradReach searches the web using these countries and research interests. Keep personal information out of search terms.</p>
     <PreferenceList label="Target countries" name="targetCountry" values={countries} setValues={setCountries} placeholder="Add a country"/>
     <PreferenceList label="Research interests" name="researchInterest" values={interests} setValues={setInterests} placeholder="Add a research interest"/>
   </div>;

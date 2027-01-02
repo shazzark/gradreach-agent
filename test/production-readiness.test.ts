@@ -47,3 +47,11 @@ test('health is bounded even for a stalled initial connection and responses are 
   assert.equal(response.headers.get('x-robots-tag'), 'noindex, nofollow');
   assert.equal(response.headers.get('cache-control'), 'no-store');
 });
+
+test('DeepSeek preflight checks language and web search credentials separately', () => {
+  const env = {...config, GRADREACH_AI_PROVIDER:'deepseek', GEMINI_SEARCH_API_KEY:''};
+  assert.deepEqual(productionChecks(env).failures, ['deepseek','brave_search']);
+  const withChat = {...env, DEEPSEEK_API_KEY:'chat-fixture'};
+  assert.deepEqual(productionChecks(withChat).failures, ['brave_search']);
+  assert.deepEqual(productionChecks({...withChat, SEARCH_PROVIDER_API_KEY:'brave-fixture'}).failures, []);
+});

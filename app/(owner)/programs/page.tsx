@@ -58,12 +58,12 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
     </section> : null}
     <section className={ui.panel + ' mb-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'} aria-label="Manual opportunity discovery">
       <div className="grid min-w-0 gap-2">
-        <div className={ui.cardTopline}><div><p className={ui.eyebrow}>Gemini web search</p><h2 className={`${ui.sectionTitle} mb-0 mt-1`}>Discover programs, scholarships and careers</h2></div></div>
-        <p className="mt-3 text-sm text-muted">Gemini searches for pages matching your profile. Open each source to confirm eligibility, deadlines and how to apply.</p>
+        <div className={ui.cardTopline}><div><p className={ui.eyebrow}>Web search</p><h2 className={`${ui.sectionTitle} mb-0 mt-1`}>Discover programs, scholarships and careers</h2></div></div>
+        <p className="mt-3 text-sm text-muted">GradReach searches for pages matching your profile. Open each source to confirm eligibility, deadlines and how to apply.</p>
         <a className="text-sm font-semibold text-green underline" href="/workspace?view=applications">View applications →</a>
         {!profile.applicant.target.researchInterests.length ? <p className={ui.warning}><a className="font-semibold underline" href="/profile#profile-2">Add a research interest</a> to start searching.</p> : null}
         {!configured.length && <p className={ui.warning}><a href="/profile" className="underline">Set a target country</a> to search.</p>}
-        {!providerReady && <p className={ui.warning}>Gemini search is not configured. You can still import records below.</p>}
+        {!providerReady && <p className={ui.warning}>Web search is not configured. You can still import records below.</p>}
       </div>
       <form action={discoverOpportunitiesAction} className={ui.stack + ' rounded-2xl bg-paper p-4'}>
         <input type="hidden" name="requestId" value={randomUUID()}/>
@@ -73,7 +73,7 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
             {configured.length > 1 && <option value="">First {Math.min(configured.length, 5)} saved countries</option>}
           </select>
         </label>
-        <OpportunitySearchButton disabled={!providerReady || !configured.length || !profile.applicant.target.researchInterests.length}>Search the web with Gemini</OpportunitySearchButton>
+        <OpportunitySearchButton disabled={!providerReady || !configured.length || !profile.applicant.target.researchInterests.length}>Search the web</OpportunitySearchButton>
       </form>
       {!selectedRun && opportunityRuns[0]?.stopReasons.includes('budget_exhausted') && <p className={ui.warning} role="status">The last run reached your daily search budget. Try again on the next discovery day.</p>}
     </section>
@@ -83,7 +83,7 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
     </div>
     <details className={ui.panel} open={query.state === 'discovered'}>
       <summary className={ui.sectionTitle + ' cursor-pointer'}>Opportunity discovery history ({opportunityRuns.length})</summary>
-      {opportunityRuns.length ? <div className={ui.list}>{opportunityRuns.map((run) => <article className={ui.panel} key={run.id}><div className={ui.cardTopline}><div><p className={ui.eyebrow}>{run.trigger === 'scheduled' ? 'Scheduled research · ' : ''}{run.countries.join(', ') || 'No countries selected'}</p><p className="mb-0 mt-1 text-xs text-muted">{run.startedAt}{run.completedAt ? ` · finished ${run.completedAt}` : ''}{opportunityElapsed(run)}</p></div><span className={ui.status}>{run.state}</span></div><p className="mt-2 text-sm">{opportunityRunSummary(run)}</p><p className="mt-3 text-sm text-muted">{run.counts.searches} searches · {run.counts.results} results · {run.counts.pagesFetched} pages fetched · {run.counts.interestMatches} interest matches · {run.counts.saved} saved · {run.counts.duplicates} duplicates · {run.counts.rejected} rejected · {run.counts.failures} failures</p><ul className="m-0 list-none space-y-1 p-0 text-xs text-muted">{run.sources.map((source) => <li key={`${source.country}-${source.source}-${source.hosts.join(',')}`}>{source.country} · {source.source} · {source.hosts.join(', ') || 'Gemini web search'} · {source.counts.saved} saved, {source.counts.duplicates} duplicates{source.stopReasons.length ? ` · ${source.stopReasons.join(', ')}` : ''}</li>)}</ul></article>)}</div> : <p className={ui.panel}>No searches yet. Start one above to review the results here.</p>}
+      {opportunityRuns.length ? <div className={ui.list}>{opportunityRuns.map((run) => <article className={ui.panel} key={run.id}><div className={ui.cardTopline}><div><p className={ui.eyebrow}>{run.trigger === 'scheduled' ? 'Scheduled research · ' : ''}{run.countries.join(', ') || 'No countries selected'}</p><p className="mb-0 mt-1 text-xs text-muted">{run.startedAt}{run.completedAt ? ` · finished ${run.completedAt}` : ''}{opportunityElapsed(run)}</p></div><span className={ui.status}>{run.state}</span></div><p className="mt-2 text-sm">{opportunityRunSummary(run)}</p><p className="mt-3 text-sm text-muted">{run.counts.searches} searches · {run.counts.results} results · {run.counts.pagesFetched} pages fetched · {run.counts.interestMatches} interest matches · {run.counts.saved} saved · {run.counts.duplicates} duplicates · {run.counts.rejected} rejected · {run.counts.failures} failures</p><ul className="m-0 list-none space-y-1 p-0 text-xs text-muted">{run.sources.map((source) => <li key={`${source.country}-${source.source}-${source.hosts.join(',')}`}>{source.country} · {source.source} · {source.hosts.join(', ') || 'Web search'} · {source.counts.saved} saved, {source.counts.duplicates} duplicates{source.stopReasons.length ? ` · ${source.stopReasons.join(', ')}` : ''}</li>)}</ul></article>)}</div> : <p className={ui.panel}>No searches yet. Start one above to review the results here.</p>}
     </details>
 
     <section className={`${ui.panel} ${ui.section}`}>

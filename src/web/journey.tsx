@@ -113,7 +113,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
                   {countries.length > 1 && <option value="">First {Math.min(countries.length, 5)} profile countries</option>}
                 </select>
               </label>
-              <OpportunitySearchButton>Search the web with Gemini</OpportunitySearchButton>
+              <OpportunitySearchButton>Search the web</OpportunitySearchButton>
               <p className="text-sm text-muted sm:col-span-2">Each new search uses your daily search budget. Review programs, scholarships and graduate schemes in <Link href="/programs" className="font-semibold text-green underline">Programs and funding</Link>.</p>
             </form> : <p className={ui.note}>Web search is unavailable. <Link href="/programs" className="underline">Browse or import a program</Link>.</p>}
           </>}

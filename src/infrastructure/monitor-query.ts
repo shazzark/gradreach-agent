@@ -8,7 +8,7 @@ export const sections = {
   requests:'Request log', errors:'Failures', incidents:'Incidents', security:'Security signals',
   users:'Accounts', authentication:'Authentication', audit:'Owner access log',
   discovery:'Discovery runs', professors:'Professor leads', programs:'Extracted programs', scholarships:'Scholarships',
-  'ai/requests':'Gemini requests', 'ai/costs':'AI spending', email:'Mail failures', support:'Support cases',
+  'ai/requests':'AI and search requests', 'ai/costs':'AI spending', email:'Mail failures', support:'Support cases',
   payments:'Test payments', subscriptions:'Active test passes', jobs:'Extraction jobs',
   'system/database':'System health', alerts:'Telegram alerts',
 };
