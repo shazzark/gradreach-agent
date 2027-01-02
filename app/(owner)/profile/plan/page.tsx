@@ -10,20 +10,21 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   const { state } = await searchParams;
   const status = config && await (await currentSubscription()).status();
   return <main className="mx-auto max-w-3xl">
-    <ResearchHeading title="My plan" description="Your existing discovery, checklists and application tracking stay available on Free." action="My usage" href="/profile/usage"/>
+    <ResearchHeading title="My plan" description="All student features are available during testing. No subscription is required." action="My usage" href="/profile/usage"/>
     <div className="grid items-start gap-5 md:grid-cols-[13rem_minmax(0,1fr)]">
     <aside className="rounded-3xl bg-[#103e33] p-6 text-white">
       <p className="text-sm text-[#bfead9]">Current plan</p>
-      <p className="mb-4 mt-1 text-2xl font-semibold">{status?.activeUntil ? 'Plus · Test access' : 'Free'}</p>
+      <p className="mb-4 mt-1 text-2xl font-semibold">Early access</p>
       <ul className="space-y-3 border-t border-white/20 pt-4 text-sm">
         <li>✓ Discovery</li><li>✓ Checklists</li><li>✓ Applications</li>
-        {status?.activeUntil && <li>✓ Calendar export</li>}
+        <li>✓ Calendar export</li>
       </ul>
     </aside>
     <section className={ui.panel + ' space-y-4'}>
       <h2 className={ui.sectionTitle}>Take your application dates with you</h2>
-      <p>Plus adds a calendar file for your active application targets. It leaves out your private notes.</p>
-      {!config ? <p className={ui.note}>Checkout is disabled. Your free features are unchanged.</p> : <>
+      <p>Download a calendar file for your active application targets. It leaves out your private notes.</p>
+      <a className={ui.primaryButton} href="/api/application-calendar" download>Download calendar</a>
+      {!config ? <p className={ui.note}>You can import this file into your preferred calendar.</p> : <>
         <p className="my-4 font-semibold">Paystack test mode · {(config.amount / 100).toLocaleString('en-NG', { style: 'currency', currency: 'NGN' })} for 30 days</p>
         <p className={ui.note}>Use test payment details only. No real payments or automatic renewals. Search limits stay the same.</p>
         {state === 'unavailable' && <p role="alert">Could not start checkout. Reload to check for a pending payment.</p>}
@@ -34,7 +35,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
             'Pass expired. Start a new checkout to renew for another 30 days.'}</p>}
         {status?.activeUntil ? <>
           <p className="my-4">Test access expires {status.activeUntil.toUTCString()}. Import the downloaded file into your calendar.</p>
-          <a className={ui.primaryButton} href="/api/application-calendar" download>Download calendar</a>
+
         </> : status?.pending ?
           <form className="mt-4" action={verifyAction}><p>Check the payment after returning from Paystack. Abandoned checkouts expire after 30 minutes.</p><button className={ui.primaryButton}>Verify test payment</button></form> :
           <form className="mt-4" action={checkoutAction}><input type="hidden" name="amount" value={config.amount}/><button className={ui.primaryButton}>Start test checkout</button></form>}
