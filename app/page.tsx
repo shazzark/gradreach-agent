@@ -1,4 +1,4 @@
-import Image from 'next/image';
+import { WorkspacePreview } from '../src/web/seo/workspace-preview.tsx';
 import Link from 'next/link';
 import { faq, steps } from '../src/web/seo/content.ts';
 import { publicMetadata } from '../src/web/seo/metadata.ts';
@@ -18,45 +18,53 @@ const features = [
 
 const heading = 'text-balance font-display text-3xl font-bold leading-tight tracking-tight sm:text-4xl';
 const body = 'mt-4 text-base leading-7 text-muted';
-const cta = 'inline-flex min-h-12 items-center justify-center gap-4 rounded-full bg-[#f4b942] px-6 py-3 font-bold text-[#17211d] hover:bg-[#ffdfab]';
+const cta = 'inline-flex min-h-12 items-center justify-center gap-4 rounded-full bg-[#ffb681] px-6 py-3 font-bold text-[#17211d] hover:bg-[#ffdfab]';
 
 export default function WelcomePage() {
   return <PublicShell>
     <StructuredData path="/"/>
-    <section className="bg-[radial-gradient(ellipse_at_top_right,#127c5e,#064e3b_65%)] text-white">
-      <div className={container + ' grid items-center gap-9 py-12 sm:py-16 lg:grid-cols-2 lg:py-24'}>
-        <div>
-          <p className="mb-5 text-sm font-medium text-[#b8e6be]">Tell us your goal · Get matched · Track deadlines</p>
-          <h1 className="text-balance font-display text-[clamp(2.4rem,5vw,4.5rem)] font-bold leading-[1.05] tracking-[-.045em]">Find international MSc programs <span className="text-[#b8e6be]">that fit your goals.</span></h1>
-          <p className="mt-6 max-w-lg text-lg leading-7 text-white">GradReach helps you compare programs, professors and funding by country. Check the original sources before you apply.</p>
-          <div className="mt-8 flex flex-wrap items-center gap-5">
-            <Link className={cta} href="/signup">Create free account <span aria-hidden="true">→</span></Link>
-            <Link className="py-3 font-semibold underline" href="/login">Sign in</Link>
-          </div>
+    <section className={container + ' grid items-center gap-10 pb-14 pt-8 md:pt-16 lg:grid-cols-[1.1fr_1fr] lg:py-20'}>
+      <div className="min-w-0">
+        <p className="mb-6 inline-flex items-center gap-2 rounded-full bg-green-soft px-4 py-2 text-sm font-semibold text-green-dark">
+          <span aria-hidden="true" className="size-2 rounded-full bg-green"/>Graduate study planner
+        </p>
+        <h1 className="text-balance font-display text-[clamp(2.5rem,5.4vw,4.8rem)] font-semibold leading-[1.03] tracking-[-.055em]">
+          Find your MSc. <span className="block font-serif italic text-green">Plan your next move.</span>
+        </h1>
+        <p className="mt-6 max-w-lg text-lg leading-7 text-muted">Compare international programs, professors and scholarships in one place. Keep each application on track with a checklist and verified sources.</p>
+        <div className="mt-8 flex flex-wrap items-center gap-5">
+          <Link className={cta} href="/signup">Create free account <span aria-hidden="true">→</span></Link>
+          <Link href="/login" className="py-3 font-semibold underline">Sign in</Link>
         </div>
-        <Image src="/gradreach.png" alt="GradReach university illustration" width={1200} height={630}
-          priority sizes="(min-width: 1152px) 518px, (min-width: 1024px) 46vw, 94vw" className="h-auto w-full rounded-3xl"/>
+      </div>
+      <WorkspacePreview/>
+    </section>
+
+    <section className="bg-[#103f34] text-white">
+      <div className={container + ' grid gap-7 py-10 md:grid-cols-3'}>
+        {['Tell us your goal', 'Get matched', 'Track deadlines'].map((label,i) => <div key={label} className="flex items-center gap-4">
+          <span className="font-serif text-3xl italic text-[#ffb681]">0{i+1}</span>
+          <p className="text-lg font-semibold">{label}</p>
+        </div>)}
       </div>
     </section>
 
-    <section className={container + ' grid gap-4 py-14 md:grid-cols-3 md:py-20'}>
-      <h2 className={heading}>What is GradReach?</h2>
-      <p className="text-lg leading-8 text-ink md:col-span-2">GradReach is a research and planning tool for international MSc applicants. It brings university programs, potential supervisors and scholarship opportunities into one workspace. You can compare entry requirements with your academic profile, check dated sources and build a shortlist with a checklist for each application.</p>
-    </section>
-
-    <section id="features" className="bg-white">
+    <section id="features" className="scroll-mt-32">
       <div className={container + ' py-14 sm:py-20'}>
         <h2 className={heading}>Features for your MSc search</h2>
-        <div className="mt-8 grid gap-4 sm:grid-cols-2">
-          {features.map(([name, text]) => <div key={name} className="rounded-2xl border border-line bg-paper p-6 sm:p-8">
+        <div className="mt-8 grid gap-4 sm:grid-cols-5">
+          {features.map(([name, text], i) => <div key={name} className={'rounded-3xl p-6 text-[#12392f] sm:p-9 ' + [
+            'bg-[#dcf1e4] sm:col-span-3', 'bg-[#ffdfc6] sm:col-span-2',
+            'bg-[#ffedc6] sm:col-span-2', 'bg-[#dae8f4] sm:col-span-3',
+          ][i]}>
             <h3 className="font-display text-xl font-bold">{name}</h3>
-            <p className={body}>{text}</p>
+            <p className="mt-3 max-w-md leading-7">{text}</p>
           </div>)}
         </div>
       </div>
     </section>
 
-    <section id="how-it-works" className={container + ' py-14 sm:py-20'}>
+    <section id="how-it-works" className={container + ' scroll-mt-32 pb-14 sm:pb-20'}>
       <h2 className={heading}>How it works</h2>
       <ol className="mt-8 grid gap-7 sm:grid-cols-2 lg:grid-cols-4">
         {steps.map(([name, text], index) => <li key={name}>
@@ -75,7 +83,7 @@ export default function WelcomePage() {
         <section>
           <h2 className={heading}>How do I find MSc programs in a specific country?</h2>
           <ol className={body + ' list-decimal space-y-3 pl-5 marker:font-bold'}>
-            <li>Save the country and your interests in Profile. In Find matches, choose the country and start a bounded search of official program and funding sites.</li>
+            <li>Save the country and your interests in Profile. In Find matches, choose the country and start a search of official program and funding sites.</li>
             <li>Choose a country from your profile and search the web with Gemini for professors who share your research interests.</li>
             <li>Review the leads. Check the original university profile to confirm the professor’s identity and research.</li>
             <li>Open Programs for source-backed application instructions when available. Check the university site for missing details.</li>
@@ -88,13 +96,13 @@ export default function WelcomePage() {
           </section>
           <section>
             <h2 className={heading}>Security</h2>
-            <p className={body}>A six-digit code verifies your email. Five failed sign-in attempts trigger a temporary lockout. You can reset your password with a one-time email code. Signing out or resetting your password revokes existing sessions. Each account has its own separate workspace.</p>
+            <p className={body}>When you register with a password, a six-digit code verifies your email. Five failed sign-in attempts trigger a temporary lockout. You can reset your password with a one-time email code. Signing out or resetting your password revokes existing sessions. Each account has its own separate workspace.</p>
           </section>
         </div>
       </div>
     </div>
 
-    <section id="faq" className={container + ' grid items-start gap-8 py-14 sm:py-20 md:grid-cols-3'}>
+    <section id="faq" className={container + ' scroll-mt-32 grid items-start gap-8 py-14 sm:py-20 md:grid-cols-3'}>
       <h2 className={heading}>Frequently asked questions</h2>
       <div className="divide-y divide-line md:col-span-2">
         {faq.map(([question, answer]) => <div key={question} className="py-6 first:pt-0 last:pb-0">

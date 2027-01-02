@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { Campus } from './seo/campus.tsx';
 import { startTransition, useActionState, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -208,15 +209,17 @@ export function AccountPage({ kind, children }: { kind: keyof typeof pages; chil
       </Link>
       <Link className="text-sm font-semibold text-green hover:underline" href="/">Home</Link>
     </header>
-    <section className="mx-auto mt-4 max-w-lg px-4 sm:mt-12">
-      <div className="relative isolate overflow-hidden rounded-t-3xl bg-green-dark p-6 text-white sm:p-9">
-        <svg aria-hidden="true" className="absolute inset-y-0 right-0 -z-10 h-full" viewBox="0 0 160 130" fill="none">
-          {Array.from({length: 8}, (_,i) => <ellipse key={i} cx="164" cy="54" rx={36+i*10} ry={54+i*12} stroke="#8cc6a2" opacity=".25" transform="rotate(-35 164 54)"/>)}
-          <circle cx="118" cy="93" r="5" fill="#ffce84"/>
-        </svg>
-        <h1 className="max-w-[85%] text-balance font-display text-3xl font-bold leading-tight tracking-tight sm:text-4xl">{page.title}</h1>
-      </div>
-      <div className="rounded-b-3xl border border-line bg-white p-6 shadow-soft sm:p-9">
+    <section className="mx-auto grid max-w-6xl items-center gap-6 px-4 pt-4 sm:px-10 lg:grid-cols-2 lg:gap-14 lg:pt-10">
+      <aside className="hidden self-stretch overflow-hidden rounded-[2.5rem] bg-[#103f34] text-white lg:flex lg:flex-col lg:justify-between">
+        <div className="p-10">
+          <p className="text-sm font-semibold text-[#c5ebd1]">Your study planner</p>
+          <p className="mt-5 text-balance text-5xl font-semibold leading-[1.05] tracking-tight">From first search to <span className="font-serif italic text-[#ffbd8e]">final checklist.</span></p>
+          <p className="mt-5 max-w-sm text-base text-[#e0f5e9]">Keep your shortlist, funding options and application dates together.</p>
+        </div>
+        <Campus/>
+      </aside>
+      <div className="mx-auto w-full min-w-0 max-w-lg rounded-[2rem] border border-line bg-white p-5 shadow-soft sm:p-9">
+      <h1 className="mb-3 text-balance font-display text-3xl font-semibold leading-tight tracking-tight text-green-dark sm:text-4xl">{page.title}</h1>
       {kind !== 'forgot' && kind !== 'reset' && <p className="mb-6 text-sm leading-6 text-muted">{page.description}</p>}
       {children}
       <AccountForm kind={kind}/>
