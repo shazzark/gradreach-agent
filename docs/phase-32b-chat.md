@@ -1,6 +1,6 @@
 # Phase 32B · Ask GradReach
 
-Open Ask on any workspace page. Local checks current reviewed evidence without a provider call. Gemini is selected when configured and can give general guidance even without records. Select **Gemini + Web** for live search. Web answers require usable grounding links and are held until sources arrive. Treat them as unreviewed and confirm admissions claims with the university. Chat cannot promote evidence, apply or send mail.
+Open Ask on any workspace page. GradReach uses AI guidance when configured. Start a message with **Saved sources only:** for reviewed evidence without a provider call, or **Search the web for …** for a single live search against your search budget. Web answers require usable grounding links and are held until sources arrive. Treat them as unreviewed and confirm admissions claims with the university. Chat cannot promote evidence, apply or send mail.
 
 The authenticated /api/chat endpoint streams newline-delimited JSON. MongoDB chat_threads stores each conversation under the account and a random thread ID. The title comes from the first question. Use History to resume, New chat to start fresh and Delete chat to remove the selected thread. Avoid personal documents and credentials. Gemini receives the question, up to four recent provider exchanges, target countries, fields and interests, and up to six reviewed excerpts. Local-only turns are excluded from provider history.
 

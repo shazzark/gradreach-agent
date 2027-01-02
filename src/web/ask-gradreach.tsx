@@ -53,7 +53,6 @@ async function* events(response: Response): AsyncGenerator<Event> {
 function Reply({ turn, busy, focus }: { turn: Turn; busy: boolean; focus: (next: Focus) => void }) {
   return <div className="space-y-3 pt-5 text-sm [overflow-wrap:anywhere]">
     <p className="ml-auto w-fit max-w-[88%] rounded-2xl rounded-tr-none bg-green px-4 py-3 text-white">{turn.question}</p>
-    <p className={ui.eyebrow}>{turn.mode === 'web' ? 'Gemini · Web search' : turn.mode === 'gemini' ? 'Gemini' : 'Local · Reviewed sources'}</p>
     <p className="whitespace-pre-wrap">{turn.message}</p>
     {turn.sources.length > 0 && <section className="space-y-2 rounded-2xl bg-paper p-4">
       <h3 className="font-bold">Web sources</h3>
@@ -100,9 +99,6 @@ export function AskGradReach() {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [id, setId] = useState<string>();
   const [options, setOptions] = useState<{ configured: boolean; webConfigured: boolean }>();
-  const [mode, setMode] = useState<Turn['mode']>('local');
-  const gemini = mode !== 'local';
-  const web = mode === 'web';
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -125,7 +121,6 @@ export function AskGradReach() {
     setTurns(rows);
     setHistory(false);
     setConfirm(false);
-    if (web) setMode(options?.configured ? 'gemini' : 'local');
     setQuestion('');
     setError('');
     focus();
@@ -144,8 +139,6 @@ export function AskGradReach() {
       else {
         setThreads(data.threads);
         setOptions({ configured: data.configured, webConfigured: data.webConfigured });
-        if (!options) setMode(data.configured ? 'gemini' : 'local');
-        else if ((web && !data.webConfigured) || (mode === 'gemini' && !data.configured)) setMode('local');
       }
     } catch {
       setError(retry);
@@ -171,6 +164,12 @@ export function AskGradReach() {
   async function ask(value: string) {
     const text = value.trim();
     if (busy || !text || !options) return;
+    const web = /^(?:please )?search the web\s+for\s+\S/i.test(text);
+    if (web && !options.webConfigured) {
+      setError('Online search is unavailable. Try asking about saved matches.');
+      return;
+    }
+    const gemini = web || (options.configured && !/^saved sources only:/i.test(text));
     setBusy(true);
     setError('');
     setConfirm(false);
@@ -184,7 +183,7 @@ export function AskGradReach() {
       });
       for await (const event of events(response)) {
         if ('error' in event) {
-          setError(event.error);
+          setError(event.error.replaceAll('Gemini', 'AI'));
           setQuestion(text);
           return;
         }
@@ -267,14 +266,7 @@ export function AskGradReach() {
         }}>
           <p role="status" className={draft && !draft.message ? ui.note : 'sr-only'}>{busy ? 'Checking reviewed sources…' : turns.at(-1)?.message}</p>
           {scope && <button type="button" disabled={busy} className="truncate text-left text-sm font-semibold" onClick={() => focus()}>× {scope.name} · Clear focus</button>}
-          {(options?.configured || options?.webConfigured) && <div className="flex flex-wrap gap-1" role="group" aria-label="Answer sources">
-            <button className={control} disabled={busy} type="button" aria-pressed={!gemini} onClick={() => setMode('local')}>Local</button>
-            {options.configured && <button className={control} disabled={busy} type="button" aria-pressed={gemini && !web} onClick={() => setMode('gemini')}>Gemini</button>}
-            {options.webConfigured && <button className={control} disabled={busy} type="button" aria-pressed={web} onClick={() => setMode('web')}>Gemini + Web</button>}
-          </div>}
-          <p className="text-xs text-muted">{!options ? 'Checking chat availability…' :
-            gemini ? 'Gemini receives your question, recent Gemini turns, study goals and reviewed excerpts. ' + (web ? 'Uses your search budget.' : 'Web search is off.') :
-            'Local answers use your profile and reviewed opportunities only.'}</p>
+          <p className="text-xs text-muted">GradReach uses your question, recent messages, study goals and reviewed sources to answer. <a className="underline" href="/privacy" target="_blank" rel="noreferrer">Privacy</a></p>
           <div className="flex gap-2">
             <input className={ui.input} ref={input} aria-label="Your question" placeholder="Ask about your matches…" autoComplete="off" maxLength={300} required readOnly={locked} value={question} onChange={e => setQuestion(e.target.value)}/>
             <button aria-label="Send question" className={ui.primaryButton} disabled={locked || !question.trim()}><StudioIcon name="/outreach"/></button>

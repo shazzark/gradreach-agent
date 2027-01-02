@@ -8,7 +8,7 @@ Open the bell to see active and unread recent runs. A stopped search with zero p
 
 ## Ask GradReach
 
-Open [Ask GradReach](phase-32b-chat.md) anywhere in the workspace. Choose Local for reviewed records, Gemini for guidance or Gemini + Web for fresh sources when configured. History restores previous conversations. Delete chat removes one conversation after confirmation.
+Open [Ask GradReach](phase-32b-chat.md) anywhere in the workspace. Ask normally for guidance. Start with “Saved sources only:” for reviewed records or “Search the web for …” for fresh sources when configured. History restores previous conversations. Delete chat removes one conversation after confirmation.
 
 ## Account access
 
