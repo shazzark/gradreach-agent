@@ -1,20 +1,17 @@
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { AccessDenied, Administration } from '../../../src/infrastructure/administration.ts';
-import { usageOwner } from '../../../src/infrastructure/usage.ts';
-import { webMongoClient } from '../../../src/infrastructure/web-mongo.ts';
-import { requireOwner } from '../../../src/web/owner-data.ts';
+import { requireAdmin } from '../../../src/web/admin-access.ts';
 import { ResearchHeading } from '../../../src/web/research-heading.tsx';
 import { ui } from '../../../src/web/ui-classes.ts';
 
 export const metadata = { title: 'Administration', robots: { index: false, follow: false } };
 
 async function withAdmin<T>(operation: (admin: Administration) => Promise<T>) {
-  const { user } = await requireOwner();
-  if (!usageOwner(user.id)) redirect('/recovery/forbidden');
+  const { user, db } = await requireAdmin();
   try {
-    const client = await webMongoClient(process.env.MONGODB_URI ?? '');
-    return await operation(new Administration(client.db(process.env.MONGODB_DATABASE || undefined), user));
+    await db.collection('monitor_access').insertOne({at:new Date(), userId:user.id, action:'overview'});
+    return await operation(new Administration(db, user));
   } catch (error) {
     if (error instanceof AccessDenied) redirect('/recovery/forbidden');
     redirect('/recovery/unavailable');
@@ -35,6 +32,9 @@ async function update(data: FormData) {
 const usd = (value: number) => (value / 1e6).toLocaleString('en-US', {
   style: 'currency', currency: 'USD', maximumFractionDigits: 6,
 });
+function Arrow() {
+  return <svg aria-hidden="true" viewBox="0 0 20 20" className="inline-block size-4" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 16 16 4M5 4h11v11"/></svg>;
+}
 const stamp = (value: Date) => value.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 const signalMessage = {
   invalid: 'Research paused. Check your pricing configuration.',
@@ -49,7 +49,10 @@ export default async function AdminPage({ searchParams }: {
 }) {
   const { after, status } = await searchParams;
   const d = await withAdmin(admin => admin.dashboard(after));
+  const month = '?month='+d.now.toISOString().slice(0,7);
+  const destinations = ['discovery'+month,'professors','programs','support?status=open','payments'+month,'subscriptions','email'+month,'scholarships','system/database'];
   const metrics = [
+
     ['Discovery runs', d.runs?.total ?? 0, (d.runs?.failed ?? 0) + ' failed · ' + (d.runs?.running ?? 0) + ' running · updated this month'],
     ['Professor leads', d.sources?.trusted ?? 0, 'Trusted host · ' + (d.sources?.unverified ?? 0) + ' unverified host · all time'],
     ['Extracted programs', d.extracted?.programs ?? 0, (d.extracted?.scholarships ?? 0) + ' scholarships · all saved extractions including repeats'],
@@ -57,6 +60,7 @@ export default async function AdminPage({ searchParams }: {
     ['Test payments', d.payments?.verified ?? 0, 'Verified this month · ' + (d.payments?.refunded ?? 0) + ' refunds recorded'],
     ['Active test passes', d.plans, 'Current Paystack test entitlements'],
     ['Mail failures', d.mailFailures, 'Recorded account email failures this month'],
+    ['Scholarships', d.extracted?.scholarships ?? 0, 'All saved extractions including repeats'],
     ['Database', 'Connected', 'Last read at ' + stamp(d.now)],
   ];
   const requests = d.history.map(row => ({
@@ -79,17 +83,17 @@ export default async function AdminPage({ searchParams }: {
           <h2 className="text-sm text-[#bfead9]">Active accounts this month</h2>
           <span className="rounded-full bg-[#bfead9] px-3 py-1 text-xs font-semibold text-[#103e33]">{d.now.toISOString().slice(0,7)}</span>
         </div>
-        <p className="mb-6 mt-2 break-words text-5xl font-semibold tracking-tight">{(d.signins?.active ?? 0).toLocaleString('en')}</p>
+        <p className="mb-6 mt-2 break-words text-5xl font-semibold tracking-tight"><a href="/admin/users?filter=active">{(d.signins?.active ?? 0).toLocaleString('en')} <Arrow/></a></p>
         <div className="grid grid-cols-2 gap-4 border-t border-white/25 pt-4">
-          <div><p className="text-2xl font-semibold">{d.members}</p><p className="text-sm text-[#bfead9]">New registrations</p></div>
-          <div><p className="text-2xl font-semibold">{d.signins?.returning ?? 0} / {d.signins?.previous ?? 0}</p><p className="text-sm text-[#bfead9]">Returned from last month</p></div>
+          <div><p className="text-2xl font-semibold"><a href={'/admin/users'+month}>{d.members} <Arrow/></a></p><p className="text-sm text-[#bfead9]">New registrations</p></div>
+          <div><p className="text-2xl font-semibold">{d.signins?.returning ?? 0} / {d.signins?.previous ?? 0}</p><p className="text-sm text-[#bfead9]"><a href="/admin/users?filter=returning">Returned from last month <Arrow/></a></p></div>
         </div>
       </div>
       <div className={ui.panel}>
-        <h2 className={ui.sectionTitle}>Gemini requests</h2>
+        <h2 className={ui.sectionTitle}><a href="/admin/ai/requests">Gemini requests <Arrow/></a></h2>
         <ul className="space-y-3">
           {requests.map(({month, total}) => <li key={month}>
-            <div className="mb-1 flex justify-between gap-2 text-sm tabular-nums"><span>{month}</span><strong>{total}</strong></div>
+            <div className="mb-1 flex justify-between gap-2 text-sm tabular-nums"><a href={'/admin/ai/requests?month='+month}>{month} <Arrow/></a><strong>{total}</strong></div>
             <div className="h-2 rounded-full bg-paper" aria-hidden="true">
               <div className="h-full rounded-full bg-green" style={{ width: (100 * total / peak) + '%' }}/>
             </div>
@@ -97,15 +101,15 @@ export default async function AdminPage({ searchParams }: {
         </ul>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 xl:col-span-2 xl:grid-cols-4">
-        {metrics.map(([label, count, detail]) => <article className="min-w-0 rounded-2xl border border-line bg-white p-4" key={label}>
-          <h2 className="font-medium text-muted">{label}</h2>
+        {metrics.map(([label, count, detail],index) => <a href={'/admin/'+destinations[index]} className="transition hover:shadow-lg hover:border-green min-w-0 rounded-2xl border border-line bg-white p-4" key={label}>
+          <h2 className="font-medium text-muted">{label} <Arrow/></h2>
           <p className="my-1 break-words text-2xl font-semibold tracking-tight">{count}</p>
           <p className="text-xs leading-5 text-muted">{detail}</p>
-        </article>)}
+        </a>)}
       </div>
     </section>
     <section id="research" className={ui.section + ' scroll-mt-28'}>
-      <h2 className={ui.sectionTitle}>Gemini spending</h2>
+      <h2 className={ui.sectionTitle}><a href="/admin/ai/costs">Gemini spending <Arrow/></a></h2>
       <p role="status" className={d.signal === 'available' ? ui.note : ui.warning}>{signalMessage[d.signal]}</p>
       <form action={update} className="my-5 flex flex-wrap items-end gap-3">
         <label className={ui.formLabel}>Dashboard alert at % of monthly project budget
@@ -117,7 +121,7 @@ export default async function AdminPage({ searchParams }: {
       <div className={ui.actions + ' items-stretch'}>
         {d.history.map(row => <article className={ui.panel + ' flex-1 basis-72'} key={row.month}>
           <h3 className={ui.sectionTitle}>{row.month}</h3>
-          <p>Estimated {usd(row.estimate)}{row.unknown ? ' + ' + row.unknown + ' unpriced requests' : ''}</p>
+          <p>{row.unknown && row.models.every(m=>m.unknown===m.calls) ? row.unknown+' unpriced requests' : 'Estimated '+usd(row.estimate)+(row.unknown?' + '+row.unknown+' unpriced requests':'')}</p>
           <p>Reported {row.reported === undefined ? '—' : usd(row.reported)}</p>
           <p>Difference {row.difference === null ? '—' : usd(row.difference)}</p>
           {row.models.length === 0 && <p className="my-4 text-sm text-muted">No recorded usage</p>}
@@ -147,6 +151,7 @@ export default async function AdminPage({ searchParams }: {
           <summary className="cursor-pointer break-all font-mono text-sm">
             {user._id} · {user._id === d.owner ? 'Owner' : user.suspendedAt ? 'Suspended' : user.emailVerifiedAt ? 'Verified' : 'Unverified'}
           </summary>
+          <a className={ui.secondaryButton} href={'/admin/users/'+user._id}>Account timeline →</a>
           <p className={ui.pageDescription}>Joined {stamp(user.createdAt)}</p>
           {user._id !== d.owner && <form action={update} className={ui.actions}>
             <input type="hidden" name="target" value={user._id}/>

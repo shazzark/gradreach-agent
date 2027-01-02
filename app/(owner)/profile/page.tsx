@@ -144,6 +144,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
       <p className={`${ui.muted} m-0 text-sm`}>Saving profile settings does not verify leads, change approvals, or send email.</p>
     </ProfileForm>
     </div>
+    {query.state === 'google-expired' && <p role="alert" className={ui.warning}>The Google link request expired. Confirm your password again and choose the same Google address within five minutes.</p>}
     <GoogleSettings failed={query.state === 'google-error'}/>
   </main>;
 }

@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { MongoServerError, type Db } from 'mongodb';
+import { recordEvent } from '../infrastructure/monitor-events.ts';
+import { MongoServerError, MongoError, type Db } from 'mongodb';
 import { z } from 'zod';
 
 export interface SessionUser {
@@ -69,6 +70,24 @@ export class AuthError extends Error {
   }
 }
 
+type Rejection = 'google_link_required' | 'google_identity_unverified' | 'account_suspended'
+  | 'google_link_expired' | 'google_link_invalid' | 'google_identity_conflict';
+export class GoogleRejection extends AuthError {
+  readonly reason: Rejection;
+  readonly userId: string | undefined;
+  constructor(reason: Rejection, userId?: string) {
+    super('Invalid email or password', 401);
+    this.reason = reason;
+    this.userId = userId;
+  }
+}
+
+export function googleFailure(error: unknown) {
+  if (error instanceof GoogleRejection) return error.reason;
+  if (error instanceof MongoError) return 'database_failure';
+  return 'authentication_unavailable';
+}
+
 const address = z.object({ email: z.string().trim().max(254).email().toLowerCase() });
 const googleProfile = address.extend({
   sub: z.string().min(1).max(255).regex(/^[!-~]+$/),
@@ -91,7 +110,16 @@ const MINUTE = 60_000;
 const DUMMY_HASH = '$2b$12$ECbMWHQvRlRqR0WwrSwxw.kihbfXTcLOHOJ6ldf9qwLBQxjED5MWe';
 const invalidLogin = () => new AuthError('Invalid email or password', 401);
 const invalidCode = () => new AuthError('Invalid or expired code');
-const mailFailure = () => new AuthError('Email delivery unavailable', 503);
+class DeliveryFailure extends AuthError {
+  readonly reason: string;
+  readonly httpStatus: number | undefined;
+  constructor(reason: string, httpStatus?: number) {
+    super('Email delivery unavailable', 503);
+    this.reason = reason;
+    this.httpStatus = httpStatus;
+  }
+}
+const mailFailure = (reason = 'delivery_unavailable', httpStatus?: number) => new DeliveryFailure(reason, httpStatus);
 const duplicate = (error: unknown) => error instanceof MongoServerError && error.code === 11000;
 
 // Provider bodies are untrusted and can contain addresses or other personal data.
@@ -178,7 +206,7 @@ export function accountMailer(): { sendCode: SendCode; sendWelcome: SendWelcome 
       const category = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
         ? 'delivery_timeout' : 'delivery_network_failed';
       console.error('[account-mail] %s', category);
-      throw mailFailure();
+      throw mailFailure(category);
     }
     if (!response.ok) {
       const category = response.status === 401 ? 'delivery_auth_failed'
@@ -187,7 +215,7 @@ export function accountMailer(): { sendCode: SendCode; sendWelcome: SendWelcome 
           : response.status >= 500 ? 'delivery_provider_failed' : 'delivery_rejected';
       const { code, hint } = await safeResendDiagnostic(response);
       console.error('[account-mail] %s status=%d code=%s hint=%s', category, response.status, code, hint ?? 'unknown');
-      throw mailFailure();
+      throw mailFailure(hint ?? category, response.status);
     }
     await response.body?.cancel().catch(() => undefined);
   }
@@ -233,6 +261,10 @@ export async function createAccountAuth(
   ]);
 
   async function audit(action: Action, email: string, userId?: string) {
+    const failed = action === 'login_fail' || action === 'account_locked';
+    await recordEvent(db, { action, ...(userId ? {userId} : {}), ...(failed
+      ? { category: 'security', status: 'failed', reason: action } as const
+      : { category: 'auth', status: 'success' } as const) });
     await auditLog.insertOne({
       action, ...(userId ? { userId } : {}), createdAt: clock(),
       emailHash: digest('email', email), ipHash: digest('ip', context.ip), userAgentHash: digest('ua', context.userAgent),
@@ -252,8 +284,13 @@ export async function createAccountAuth(
     }
   }
 
-  async function recordMailFailure() {
-    await auditLog.insertOne({ action: 'mail_failure', createdAt: clock() })
+  async function recordMailFailure(userId: string, action: string, error: unknown) {
+    const failure = {
+      reason: error instanceof DeliveryFailure ? error.reason : 'delivery_unavailable',
+      ...(error instanceof DeliveryFailure && error.httpStatus ? { httpStatus: error.httpStatus } : {}),
+    };
+    await recordEvent(db, { category: 'mail', action, userId, status: 'failed', ...failure });
+    await auditLog.insertOne({ action: 'mail_failure', userId, ...failure, createdAt: clock() })
       .catch(() => console.error('[account-mail] audit_failed'));
   }
 
@@ -261,8 +298,9 @@ export async function createAccountAuth(
     try {
       const send = sendWelcome ?? (sendCode ? async () => {} : accountMailer().sendWelcome);
       await send(user.email, user.id);
-    } catch {
-      await recordMailFailure();
+      await recordEvent(db, { category: 'mail', action: 'welcome', userId: user.id, status: 'success' });
+    } catch (error) {
+      await recordMailFailure(user.id, 'welcome', error);
       console.error('[account-mail] welcome_delivery_failed');
     }
   }
@@ -283,25 +321,31 @@ export async function createAccountAuth(
       throw error;
     }
     try { await send(user.email, code, purpose); }
-    catch { await recordMailFailure(); throw mailFailure(); }
+    catch (error) { await recordMailFailure(user.id, purpose, error); throw mailFailure(); }
+    await recordEvent(db, { category: 'mail', action: purpose, userId: user.id, status: 'success' });
   }
 
   async function consume(email: string, code: string, purpose: Purpose) {
     const user = await users.findOne({ email });
-    if (!user) throw invalidCode();
+    const denied = async (): Promise<never> => {
+      await recordEvent(db, { category: 'security', action: purpose, status: 'failed', reason: 'invalid_code',
+        ...(user ? { userId: user.id } : {}) });
+      throw invalidCode();
+    };
+    if (!user) return denied();
     const codes = purpose === 'verify' ? verifyCodes : resetCodes;
     const token = await codes.findOneAndUpdate(
       { _id: user.id, usedAt: null, expiresAt: { $gt: clock() }, attempts: { $lt: 5 } },
       { $inc: { attempts: 1 } }, { returnDocument: 'after' },
     );
-    if (!token) throw invalidCode();
+    if (!token) return denied();
     const expected = purpose === 'verify' ? token.codeHash : token.tokenHash;
     const supplied = digest(purpose, user.id, token.nonce, code);
-    if (!expected || !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) throw invalidCode();
+    if (!expected || !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) return denied();
     const consumed = await codes.updateOne(
       { _id: user.id, nonce: token.nonce, usedAt: null, expiresAt: { $gt: clock() } }, { $set: { usedAt: clock() } },
     );
-    if (consumed.modifiedCount !== 1) throw invalidCode();
+    if (consumed.modifiedCount !== 1) return denied();
     return user;
   }
 
@@ -312,8 +356,11 @@ export async function createAccountAuth(
     const send = sendCode ?? accountMailer().sendCode;
     // Apply separate limits to the address and network source. A combined
     // IP/email key alone can be bypassed by varying either input.
-    if (!await claim(digest('request-email', purpose, email), MINUTE)) return;
-    if (!await claim(digest('request-ip', purpose, context.ip), MINUTE)) return;
+    if (!await claim(digest('request-email', purpose, email), MINUTE) ||
+        !await claim(digest('request-ip', purpose, context.ip), MINUTE)) {
+      await recordEvent(db, { category: 'security', action: purpose, status: 'failed', reason: 'otp_throttled' });
+      return;
+    }
     const user = await users.findOne({ email });
     if (purpose === 'reset') await audit('password_reset_request', email, user?.id);
     if (!user || Boolean(user.emailVerifiedAt) !== (purpose === 'reset')) return;
@@ -500,7 +547,7 @@ export async function createAccountAuth(
     // returning account. Never persist OAuth tokens, photos or raw claims.
     async google(profile: unknown, providerId: string, link?: { id: string; tokenVersion: number; ticket: string }) {
       const identity = verifiedGoogleIdentity(profile, providerId);
-      if (!identity) throw invalidLogin();
+      if (!identity) throw new GoogleRejection('google_identity_unverified');
       const { sub: googleSubject, email, name } = identity;
       const now = clock();
       const active = { suspendedAt: null, emailVerifiedAt: { $ne: null } };
@@ -510,8 +557,16 @@ export async function createAccountAuth(
           'googleLink.hash': digest('google-link', link.ticket), 'googleLink.expires': { $gt: now },
           'googleLink.version': link.tokenVersion,
         }, { $unset: { googleLink: '' }, $set: { googleSubject, updatedAt: now, lastLoginAt: now } },
-        { returnDocument: 'after' });
-        if (!linked) throw invalidLogin();
+        { returnDocument: 'after' }).catch((error: unknown) => {
+          if (duplicate(error)) throw new GoogleRejection('google_identity_conflict', link.id);
+          throw error;
+        });
+        if (!linked) {
+          const current = await users.findOne({ _id: link.id }, { projection: { suspendedAt: 1, googleLink: 1 } });
+          if (current?.suspendedAt) throw new GoogleRejection('account_suspended', link.id);
+          if (current?.googleLink && current.googleLink.expires <= now) throw new GoogleRejection('google_link_expired', link.id);
+          throw new GoogleRejection('google_link_invalid', link.id);
+        }
         await audit('google_link', email, linked.id);
         return publicUser(linked);
       }
@@ -531,7 +586,12 @@ export async function createAccountAuth(
           if (!duplicate(error)) throw error;
           // Only a concurrent callback for the same verified identity may succeed.
           user = await returning();
-          if (!user) throw invalidLogin();
+          if (!user) {
+            const existing = await users.findOne({ email }, { projection: { googleSubject: 1, suspendedAt: 1, emailVerifiedAt: 1 } });
+            if (existing?.suspendedAt) throw new GoogleRejection('account_suspended', existing._id);
+            if (existing && !existing.googleSubject) throw new GoogleRejection('google_link_required', existing._id);
+            throw new GoogleRejection('google_identity_conflict');
+          }
         }
         if (user === fresh) {
           await audit('signup', email, id);
