@@ -139,3 +139,5 @@ These messages appear after a search. They do not monitor balances or predict ex
 ## Phases 18–22 release checks
 
 Review the [current roadmap](roadmap.md), [usage policy and owner ID](phase-20-usage.md), [optional Paystack test settings](phase-21-subscriptions.md) and [production preflight and scaling runbook](phase-22-production.md). Keep test payments out of production and leave automatic mail and scheduler processes disabled on the web machine. After rebuilding the image, check the public health endpoint, verified Resend sender domain and the effective sender (`AUTH_MAIL_FROM` with `EMAIL_FROM` fallback).
+
+For Google callback failures follow the [safe OAuth diagnostic checklist](phase-25-google-signin.md#diagnose-a-configuration-redirect). For chat configuration, web search budgets and synthetic testing see [Phase 32B](phase-32b-chat.md).
