@@ -2,7 +2,7 @@
 
 ## Owner access
 
-Set the existing `GRADREACH_OWNER_ACCOUNT_ID` to the UUID of the verified owner's `users._id`. Restart the web service after changing configuration. Sign in and open **Administration** at `/admin`. Check access separately using a regular account. A missing or invalid owner ID denies access. Never put an email address, OAuth subject or API key in this setting.
+Set the existing `GRADREACH_OWNER_ACCOUNT_ID` to the UUID shown under **Profile settings → My account ID** for the verified owner's `users._id`. Restart the web service after changing configuration. Sign in and open **Administration** at `/admin`. Check access separately using a regular account. A missing or invalid owner ID denies access. Never put an email address, OAuth subject or API key in this setting.
 
 Every read and server action checks the authenticated account and checks verification, suspension and token version again against MongoDB. Roles and client-provided IDs cannot grant access. The owner cannot be targeted. Account controls show internal IDs and eligibility for access. Private documents, email addresses, message content and searches are excluded.
 

@@ -2,6 +2,8 @@
 
 ## Phase 26 · Finding a match
 
+See the [workspace walkthrough](student-workspace.md) for chat, search activity and account settings.
+
 The workspace keeps a collapsible desktop sidebar, tablet account menu, mobile drawer and sticky mobile goals. Use **Account → Appearance** to follow the system or choose light or dark. The preference stays in this browser across sign-outs. The local Geist font avoids external font requests. Check contrast with real devices and operating system accessibility settings before release.
 
 **Find matches** uses your profile for web search. Filters narrow the existing results without spending another search. Choose a reported intake or **Within tuition budget**. The latter requires a profile budget, a reviewed annual fee with usable evidence and the same currency. Missing fees and different billing periods cannot establish affordability. Check the source before applying. Ask GradReach keeps each answer with its dated citations and follow-up action.
