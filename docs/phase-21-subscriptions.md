@@ -1,6 +1,6 @@
 # Phase 21 · Plus in Paystack test mode
 
-The Free plan keeps all existing workflows. Plus adds a private calendar download of personal target dates for active applications. The subscription is a manually renewable 30-day test pass. There is no automatic billing, live currency transfer or change to provider budgets.
+The Free plan keeps all existing workflows. All accounts have a private calendar download of personal target dates for active applications. The subscription is a manually renewable 30-day test pass. There is no automatic billing, live currency transfer or change to provider budgets.
 
 ## Configure a sandbox
 
@@ -10,7 +10,7 @@ Use an isolated test environment with the existing authenticated app and MongoDB
 - `GRADREACH_PLUS_KOBO` sets the test amount in integer kobo. For example, `50000` displays ₦500.00. This example is not a production price.
 - `AUTH_URL` is the existing HTTPS app origin, or an HTTP localhost origin for local testing. Paystack returns to `/profile/plan`.
 
-When configuration is absent or invalid, checkout and calendar access are disabled. No webhook or payment callback can grant access by itself.
+When configuration is absent or invalid, checkout is disabled. No webhook or payment callback can grant access by itself.
 
 ## Verify a payment
 

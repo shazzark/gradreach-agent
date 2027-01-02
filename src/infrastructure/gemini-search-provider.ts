@@ -43,7 +43,7 @@ export async function readBoundedBody(response: Response, limit: number): Promis
 
 // Only structured Google RPC codes can refine the status. Never retain provider
 // messages, metadata, links, project identifiers, or quota violation details.
-async function searchFailure(response: Response): Promise<SanitizedIntegrationError> {
+export async function searchFailure(response: Response): Promise<SanitizedIntegrationError> {
   const generic = failureForHttpStatus(response.status);
   try {
     const details = JSON.parse(await readBoundedBody(response, 16 * 1024))?.error?.details;

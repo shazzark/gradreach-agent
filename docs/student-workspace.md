@@ -8,9 +8,7 @@ Open the bell to see active and unread recent runs. A stopped search with zero p
 
 ## Ask GradReach
 
-Ask a question from any signed-in screen, select a topic, or choose a result to narrow a follow-up. The assistant checks your saved profile and current reviewed program and scholarship evidence. It can show dated links when sources support an answer. It does not call Gemini, spend search credits or message a professor. Use a new web search to discover sources and review them before asking about eligibility.
-
-The panel keeps the last ten exchanges in memory. Clear chat removes them. Reloading or leaving the signed-in workspace clears them too. A question alone does not automatically select a result from a previous turn. Use **Ask a follow-up** on that result.
+Open [Ask GradReach](phase-32b-chat.md) anywhere in the workspace. Choose Local for reviewed records, Gemini for guidance or Gemini + Web for fresh sources when configured. History restores previous conversations. Delete chat removes one conversation after confirmation.
 
 ## Account access
 
@@ -23,3 +21,5 @@ The owner is selected by comparing the authenticated session's ID to the server 
 These captures use a disposable fixture account without external search credentials. The disabled search button reflects that fixture configuration.
 
 [Desktop discovery](screens/discovery-desktop.png) · [Mobile discovery](screens/discovery-mobile.png) · [Chat](screens/gradreach-chat.png)
+
+[Desktop sign-in](screens/login-desktop.png) · [Mobile signup](screens/signup-mobile.png)

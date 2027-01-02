@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { verifiedGoogleIdentity } from '../src/application/account-auth.ts';
-import { googleConfigured } from '../src/web/google-config.ts';
+import { authFailureCategory, googleConfigured } from '../src/web/google-config.ts';
 
 test('Google sign-in requires both OAuth client credentials', t => {
   const before = { AUTH_GOOGLE_ID: process.env.AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET: process.env.AUTH_GOOGLE_SECRET };
@@ -31,4 +31,10 @@ test('Google identity requires the verified address and matching subject and dis
   for (const email_verified of [false, 'true', undefined]) {
     assert.equal(verifiedGoogleIdentity({ ...profile, email_verified }, 'abc'), null);
   }
+});
+
+test('OAuth diagnostics expose only recognized categories', () => {
+  assert.equal(authFailureCategory({ type: 'InvalidCheck' }), 'InvalidCheck');
+  assert.equal(authFailureCategory({ type: 'CallbackRouteError', cause: { err: { error: 'invalid_client' } } }), 'invalid_client');
+  assert.equal(authFailureCategory({ type: 'private', cause: { err: { error: 'private' } } }), 'unknown');
 });

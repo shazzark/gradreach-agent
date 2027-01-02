@@ -3,7 +3,7 @@ import type { Db } from 'mongodb';
 import { z } from 'zod';
 import { safeFailureRecord } from './sanitized-failure.ts';
 
-export type UsageKind = 'search' | 'extraction';
+export type UsageKind = 'search' | 'extraction' | 'chat' | 'web_chat';
 export interface UsageMeter {
   measure<T>(kind: UsageKind, model: string, operation: (report: (metadata: unknown) => void) => Promise<T>): Promise<T>;
 }
@@ -39,7 +39,7 @@ export function tokenUsage(value: unknown, kind: UsageKind) {
   const input = count(metadata.promptTokenCount);
   const output = count(metadata.candidatesTokenCount);
   const thinking = count(metadata.thoughtsTokenCount);
-  const queries = kind === 'search' ? count(metadata.groundingQueries) : 0;
+  const queries = kind === 'search' || kind === 'web_chat' ? count(metadata.groundingQueries) : 0;
   return { input, output, thinking, queries };
 }
 

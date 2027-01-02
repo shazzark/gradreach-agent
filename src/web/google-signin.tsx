@@ -12,12 +12,30 @@ async function startGoogle() {
   await signIn('google', { redirectTo: '/workspace' });
 }
 
-export function GoogleButton({ failed }: { failed: boolean }) {
+export function GoogleNotice({ error }: { error: string | undefined }) {
+  if (!error) return null;
+  const message = error === 'Configuration' || error === 'disabled'
+    ? 'Google sign-in is unavailable. Try again later or use your email and password.'
+    : 'Google sign-in did not finish. If you already have a password, sign in first and link Google from Profile.';
+  return <p role="alert" className={ui.warning + ' mb-4'}>{message}</p>;
+}
+
+export function GoogleButton({ signup = false }: { signup?: boolean }) {
   if (!googleConfigured()) return null;
-  return <form className="mb-5 grid gap-3" action={startGoogle}>
-    {failed && <p className={ui.warning} role="alert">Google sign-in did not finish. Try again or sign in with your password and link Google from Profile.</p>}
-    <button className={ui.secondaryButton}>Continue with Google</button>
-    <span className="text-center text-sm text-muted">or use your email</span>
+  const label = signup ? 'Sign up with Google' : 'Sign in with Google';
+  return <form className="mt-4 grid justify-items-center gap-3" action={startGoogle}>
+    <div className="flex w-full items-center gap-3 text-xs text-muted" aria-hidden="true">
+      <span className="grow border-t border-line"/>or<span className="grow border-t border-line"/>
+    </div>
+    <button type="submit" aria-label={label} title={label}
+      className="grid size-12 place-items-center rounded-full border border-[#747775] bg-[#ffffff] shadow-sm transition hover:shadow-md">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+        <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.76h3.57c2.09-1.93 3.28-4.77 3.28-8.08Z"/>
+        <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.67l-3.57-2.76c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z"/>
+        <path fill="#FBBC05" d="M5.84 14.1a6.66 6.66 0 0 1 0-4.2V7.06H2.18a11 11 0 0 0 0 9.88Z"/>
+        <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.54 10.54 0 0 0 12 1a11 11 0 0 0-9.82 6.06L5.84 9.9C6.71 7.3 9.14 5.38 12 5.38Z"/>
+      </svg>
+    </button>
   </form>;
 }
 

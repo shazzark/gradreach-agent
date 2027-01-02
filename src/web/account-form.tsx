@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Campus } from './seo/campus.tsx';
-import { startTransition, useActionState, useEffect, useState } from 'react';
+import { startTransition, useActionState, useEffect, useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   resendAction, signupAction, verifyAction,
@@ -28,6 +28,60 @@ function rememberEmail(email: string, justRequested: boolean) {
 
 function returnAfterLogin() {
   return safeWorkspaceReturnPath(new URLSearchParams(window.location.search).get('callbackUrl'), window.location.origin);
+}
+
+const symbols = {
+  name: 'M15.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM4 21a8 7 0 0 1 16 0Z',
+  email: 'M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM3 7l9 7 9-7',
+  password: 'M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2ZM7 10V7a5 5 0 0 1 10 0v3M12 14v3',
+  show: 'M2 12Q12-4 22 12 12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  hide: 'M3 3l18 18M9 5q7-3 13 7l-3 4M5 7l-3 5q6 10 15 6M10 10q-2 5 4 4',
+  home: 'M20 12H4m7-7-7 7 7 7',
+};
+
+function FieldIcon({ name }: { name: keyof typeof symbols }) {
+  return <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" fill="none">
+    <path d={symbols[name]}/>
+  </svg>;
+}
+
+function AccountFields({ signup = false, email, onEmail }: { signup?: boolean; email?: string; onEmail?: (value: string) => void }) {
+  const id = useId();
+  const [visible, setVisible] = useState(false);
+  const input = ui.input + ' pl-11 text-base font-normal';
+  const prefix = 'pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted';
+  return <>
+    {signup && <label className={ui.formLabel}>Name
+      <span className="relative">
+        <span className={prefix}><FieldIcon name="name"/></span>
+        <input className={input} type="text" name="name" autoComplete="name" maxLength={100} placeholder="Your full name" required/>
+      </span>
+    </label>}
+    <label className={ui.formLabel}>Email address
+      <span className="relative">
+        <span className={prefix}><FieldIcon name="email"/></span>
+        <input className={input} type="email" name="email" autoComplete="email" maxLength={254} placeholder="you@example.com"
+          value={email} onChange={e => onEmail?.(e.target.value)} required/>
+      </span>
+    </label>
+    <div className={ui.formLabel}>
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <label htmlFor={id}>Password</label>
+        {!signup && <Link href="/forgot-password" className="font-medium text-green hover:underline">Forgot password?</Link>}
+      </div>
+      <div className="relative">
+        <span className={prefix}><FieldIcon name="password"/></span>
+        <input className={input + ' pr-12'} id={id} name="password" type={visible ? 'text' : 'password'}
+          autoComplete={signup ? 'new-password' : 'current-password'} aria-describedby={signup ? id + '-hint' : undefined}
+          minLength={signup ? 8 : undefined} maxLength={72} required/>
+        <button type="button" className="absolute inset-y-0 right-0 grid w-12 place-items-center rounded-xl text-muted hover:text-green"
+          aria-label={visible ? 'Hide password' : 'Show password'} aria-controls={id} onClick={() => setVisible(!visible)}>
+          <FieldIcon name={visible ? 'hide' : 'show'}/>
+        </button>
+      </div>
+      {signup && <span id={id + '-hint'} className="text-xs font-normal text-muted">Use 8–72 characters, including at least one letter and one number.</span>}
+    </div>
+  </>;
 }
 
 function LoginForm() {
@@ -76,8 +130,7 @@ function LoginForm() {
     }
   }
   return <form onSubmit={submit} className="grid gap-4">
-    <label className={ui.formLabel}>Email address<input className={ui.input} name="email" type="email" autoComplete="email" maxLength={254} required/></label>
-    <label className={ui.formLabel}>Password<input className={ui.input} name="password" type="password" autoComplete="current-password" maxLength={72} required/></label>
+    <AccountFields/>
     {failure && <div role="alert" className={ui.warning}>
       <strong>{recovery[failure][1]}</strong> {recovery[failure][2]}{' '}
       <Link className="underline" href={`/recovery/${failure}?from=login`}>Recovery options</Link>
@@ -170,16 +223,7 @@ function SignupForm() {
   }, [state.next, state.email, router]);
 
   return <form action={dispatch} className="grid gap-4">
-    <label className={ui.formLabel}>Name
-      <input className={ui.input} type="text" name="name" autoComplete="name" maxLength={100} required/>
-    </label>
-    <label className={ui.formLabel}>Email address
-      <input className={ui.input} type="email" name="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} required/>
-    </label>
-    <label className={ui.formLabel}>Password
-      <input className={ui.input} name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} required/>
-      <span className="text-xs font-normal text-muted">Use 8–72 characters, including at least one letter and one number.</span>
-    </label>
+    <AccountFields signup email={email} onEmail={setEmail}/>
     {state.conflict ? <div role="alert" className="rounded-xl border border-amber/20 bg-amber-soft p-4 text-sm text-ink">
       <p className="font-semibold">{state.message}</p>
       <div className="mt-3 flex flex-wrap gap-5 font-semibold text-green-dark underline">
@@ -192,44 +236,61 @@ function SignupForm() {
 }
 
 const pages = {
-  signup: { title: 'Create your account', description: 'Save MSc programs, compare funding and track deadlines.' },
-  login: { title: 'Welcome back', description: 'Sign in to pick up your shortlist and application checklists.' },
+  signup: { title: 'Create your account', description: 'Start with a study goal. We’ll help you find MSc programs and funding.' },
+  login: { title: 'Welcome back', description: 'Sign in to revisit your matches and see what’s due next.' },
   verify: { title: 'Verify your email', description: 'Enter the six-digit code from your inbox to finish setting up your account. It expires in 15 minutes.' },
   forgot: { title: 'Reset your password', description: 'Request a code to reset your password.' },
   reset: { title: 'Reset your password', description: 'First verify the code sent to your email. Then choose a new password.' },
 } as const;
 
-export function AccountPage({ kind, children }: { kind: keyof typeof pages; children?: React.ReactNode }) {
+export function AccountPage({ kind, children, notice }: { kind: keyof typeof pages; children?: React.ReactNode; notice?: React.ReactNode }) {
   const page = pages[kind];
-  return <main className="min-h-screen bg-paper pb-12">
-    <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-10">
-      <Link href="/" className="inline-flex items-center gap-2 font-display text-xl font-extrabold tracking-tight text-green-dark no-underline">
-        <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-green text-white">G</span>
+  const entry = kind === 'signup' || kind === 'login';
+  const signup = kind === 'signup';
+  return <main className="min-h-dvh bg-paper px-3 pb-8 sm:px-8">
+    <header className="mx-auto flex max-w-5xl items-center justify-between py-3 sm:py-5">
+      <Link href="/" className="inline-flex items-center gap-2 rounded-full py-1 pr-2 font-display text-xl font-extrabold tracking-tight text-green-dark">
+        <span aria-hidden="true" className="grid size-9 place-items-center rounded-full bg-green text-white">G</span>
         GradReach
       </Link>
-      <Link className="text-sm font-semibold text-green hover:underline" href="/">Home</Link>
+      <Link className="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm font-semibold text-green hover:bg-green-soft" href="/">
+        <FieldIcon name="home"/>Home
+      </Link>
     </header>
-    <section className="mx-auto grid max-w-6xl items-center gap-6 px-4 pt-4 sm:px-10 lg:grid-cols-2 lg:gap-14 lg:pt-10">
-      <aside className="hidden self-stretch overflow-hidden rounded-[2.5rem] bg-[#103f34] text-white lg:flex lg:flex-col lg:justify-between">
+    <section className="mx-auto grid max-w-5xl items-center gap-8 lg:grid-cols-2 lg:pt-3">
+      <aside className="hidden self-stretch overflow-hidden rounded-[2rem] bg-[#103f34] text-white lg:flex lg:flex-col lg:justify-between">
         <div className="p-10">
-          <p className="text-sm font-semibold text-[#c5ebd1]">Your study planner</p>
-          <p className="mt-5 text-balance text-5xl font-semibold leading-[1.05] tracking-tight">From first search to <span className="font-serif italic text-[#ffbd8e]">final checklist.</span></p>
-          <p className="mt-5 max-w-sm text-base text-[#e0f5e9]">Keep your shortlist, funding options and application dates together.</p>
+          <p className="text-sm font-semibold text-[#c5ebd1]">{signup ? 'Start your search' : 'Your study planner'}</p>
+          <p className="mt-5 text-balance text-[2.75rem] font-semibold leading-[1.07] tracking-tight">
+            {signup ? <>Find a program that <span className="font-serif italic text-[#ffbd8e]">fits your goals.</span></>
+              : <>From first search to <span className="font-serif italic text-[#ffbd8e]">final checklist.</span></>}
+          </p>
+          <p className="mt-5 max-w-sm text-base text-[#e0f5e9]">{signup
+            ? 'Explore universities, compare scholarships and discover professors working in your field.'
+            : 'Keep your shortlist, funding options and application dates together.'}</p>
         </div>
         <Campus/>
       </aside>
-      <div className="mx-auto w-full min-w-0 max-w-lg rounded-[2rem] border border-line bg-white p-5 shadow-soft sm:p-9">
-      <h1 className="mb-3 text-balance font-display text-3xl font-semibold leading-tight tracking-tight text-green-dark sm:text-4xl">{page.title}</h1>
-      {kind !== 'forgot' && kind !== 'reset' && <p className="mb-6 text-sm leading-6 text-muted">{page.description}</p>}
-      {children}
-      <AccountForm kind={kind}/>
-      <nav aria-label="Account links" className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-5 text-sm">
-        {kind !== 'login' && <Link className="font-semibold text-green underline" href="/login">Sign in</Link>}
-        {kind !== 'signup' && <Link className="font-semibold text-green underline" href="/signup">Create account</Link>}
-        {kind === 'login' && <Link className="font-semibold text-green underline" href="/forgot-password">Forgot password?</Link>}
-        {kind === 'signup' && <Link className="font-semibold text-green underline" href="/verify-email">Verify email</Link>}
-        {kind === 'login' && <Link className="font-semibold text-green underline" href="/verify-email">Verify email</Link>}
-      </nav>
+      <div className="mx-auto w-full min-w-0 max-w-lg rounded-[1.75rem] border border-line bg-white p-5 shadow-soft sm:p-8">
+        {entry && <nav aria-label="Account access" className="mb-5 grid grid-cols-2 gap-1 rounded-full bg-paper p-1">
+          {([['login', 'Sign in'], ['signup', 'Sign up']] as const).map(([route, label]) =>
+            <Link key={route} href={'/' + route} aria-current={kind === route ? 'page' : undefined}
+              className="grid min-h-11 place-items-center rounded-full text-sm font-semibold text-muted hover:text-ink aria-[current=page]:bg-green-dark aria-[current=page]:text-white">
+              {label}
+            </Link>)}
+        </nav>}
+        <h1 className="mb-2 text-balance font-display text-[1.65rem] font-semibold leading-tight tracking-tight text-green-dark sm:text-4xl">{page.title}</h1>
+        {kind !== 'forgot' && kind !== 'reset' && <p className="mb-5 text-sm leading-6 text-muted">{page.description}</p>}
+        {notice}
+        <AccountForm kind={kind}/>
+        {children}
+        {entry ? <p className="mt-5 text-center text-xs leading-5 text-muted">
+          {signup ? 'By creating an account, you agree to our ' : 'Read our '}
+          <Link className="underline" href="/terms">Terms</Link> and <Link className="underline" href="/privacy">Privacy Policy</Link>.
+        </p> : <nav aria-label="Account links" className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-5 text-sm">
+          <Link className="font-semibold text-green underline" href="/login">Sign in</Link>
+          <Link className="font-semibold text-green underline" href="/signup">Create account</Link>
+        </nav>}
       </div>
     </section>
   </main>;

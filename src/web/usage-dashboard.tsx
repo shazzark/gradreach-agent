@@ -27,6 +27,7 @@ export async function UsageDashboard({ project }: { project: boolean }) {
   const { rows, month, configuration, budget } = data;
   const calls = rows.reduce((n, row) => n + row.calls, 0);
   const searches = rows.filter(row => row.kind === 'search').reduce((n, row) => n + row.calls, 0);
+  const chats = rows.filter(row => row.kind === 'chat' || row.kind === 'web_chat').reduce((n, row) => n + row.calls, 0);
   const unknown = rows.reduce((n, row) => n + row.unknownCost, 0);
   const estimated = rows.reduce((n, row) => n + row.estimate, 0);
   const blocked = data.projectBlocked || budget?.status === 'blocked';
@@ -44,7 +45,7 @@ export async function UsageDashboard({ project }: { project: boolean }) {
     {!blocked && budget?.status === 'warning' && <p role="alert" className={ui.warning}>At least 80% of this month’s budget is in use.</p>}
     <section className={ui.grid} aria-label="Monthly totals">
       {[
-        ['Search requests', number(searches)], ['Extraction requests', number(calls - searches)],
+        ['Search requests', number(searches)], ['Extraction requests', number(calls - searches - chats)], ['Chat requests', number(chats)],
         ['Estimated cost', calls === unknown && calls > 0 ? 'Unknown' : money(estimated) + (unknown ? ' + unknown' : '')],
       ].map(([label, value]) => <div key={label} className={ui.stat}><p className={ui.eyebrow}>{label}</p>
         <p className="mt-2 text-2xl font-bold text-green-dark">{value}</p></div>)}
@@ -63,7 +64,7 @@ export async function UsageDashboard({ project }: { project: boolean }) {
     {!rows.length && <p className={ui.panel}>No requests recorded this month. Provider availability is unknown.</p>}
     <div className="grid gap-4 md:grid-cols-2">
       {rows.map(r => <article className={ui.panel} key={r.account + r.kind + r.model}>
-        <p className={ui.eyebrow}>{project ? 'Account ' + r.account + ' · ' : ''}{r.kind}</p>
+        <p className={ui.eyebrow}>{project ? 'Account ' + r.account + ' · ' : ''}{r.kind === 'web_chat' ? 'Web chat' : r.kind}</p>
         <h3 className="my-2 break-all text-lg font-bold">{r.model}</h3>
         <p className="text-sm"><strong>{status[r.state]}</strong> · {r.updatedAt.toISOString().slice(0, 16).replace('T', ' ')} UTC</p>
         <dl className="my-4 grid grid-cols-2 gap-3">
@@ -75,10 +76,10 @@ export async function UsageDashboard({ project }: { project: boolean }) {
             ['Estimated cost', r.unknownCost === r.calls ? 'Unknown' : money(r.estimate) + (r.unknownCost ? ' partial' : '')],
           ].map(([label, value]) => <div key={label}><dt className="text-xs text-muted">{label}</dt><dd className="font-semibold">{value}</dd></div>)}
         </dl>
-        {r.kind === 'search' && <p>Grounding queries · {r.missingQueries === r.calls ? 'Unknown' : number(r.queries) + (r.missingQueries ? ' reported' : '')}</p>}
+        {(r.kind === 'search' || r.kind === 'web_chat') && <p>Grounding queries · {r.missingQueries === r.calls ? 'Unknown' : number(r.queries) + (r.missingQueries ? ' reported' : '')}</p>}
         {!!r.missingTokens && <p className="text-sm text-muted">Incomplete token data for {r.missingTokens} requests.</p>}
       </article>)}
     </div>
-    <p className="mt-6 text-sm text-muted">Covers manual and scheduled Gemini research and extraction retries since tracking began. Local tools and offline assistant answers are excluded.</p>
+    <p className="mt-6 text-sm text-muted">Covers manual and scheduled Gemini research, chat and extraction retries since tracking began. Local tools and offline assistant answers are excluded.</p>
   </main>;
 }
