@@ -4,7 +4,7 @@ import NextAuth from 'next-auth';
 import Google from 'next-auth/providers/google';
 import { getToken } from 'next-auth/jwt';
 import { cookies, headers } from 'next/headers';
-import { googleConfigured, googleLinkCookie } from './src/web/google-config.ts';
+import { authFailureCategory, googleConfigured, googleLinkCookie } from './src/web/google-config.ts';
 import { accountRequestContext, withAccountAuth } from './src/web/account-service.ts';
 import { isPublicWebsitePath } from './src/web/owner-access.ts';
 
@@ -18,7 +18,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: 'jwt', maxAge: 8 * 60 * 60 },
   pages: { signIn: '/login', error: '/login' },
   logger: {
-    error() { console.error('[account] auth_provider_failed'); },
+    error(error) { console.error('[account] auth_provider_failed category=%s', authFailureCategory(error)); },
     warn() { console.warn('[account] auth_configuration_warning'); },
     debug() {},
   },

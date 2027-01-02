@@ -22,7 +22,7 @@ Use server-only variables. Check `git check-ignore .env.local` before saving sec
 
 ## Sign-in and linking
 
-Restart GradReach after editing credentials. On a local disposable database with test mail delivery, open `/signup` or `/login` and select **Continue with Google**. Consent with an authorized test user. A new user should see workspace onboarding and receive a single welcome message without another PIN. A returning user should see the same workspace. Check that cancelling returns to sign-in, and that leaving either client variable empty hides the button. Never record callback query strings in proxy or request logs.
+Restart GradReach after editing credentials. On a local disposable database with test mail delivery, open `/signup` or `/login` and select the Google logo below the primary button. Consent with an authorized test user. A new user should see workspace onboarding and receive a single welcome message without another PIN. A returning user should see the same workspace. Check that cancelling returns to sign-in, and that leaving either client variable empty hides the button. Never record callback query strings in proxy or request logs.
 
 Auth.js checks state, PKCE and nonce. Only a verified address with a matching stable Google subject is accepted. A sparse unique `users.googleSubject` index and the existing unique email index protect simultaneous registration. New accounts receive the ordinary user role. OAuth credentials and provider tokens are excluded from user records. Both sign-in methods recheck the local account and token version for each session. Suspended users lose access, including live updates.
 
@@ -41,3 +41,14 @@ Use a separate production project and web client. If the production origin remai
 Configure the public homepage, privacy and terms links, support contact and any authorized-domain ownership checks Google requires. Use a domain you control if verification is required. Complete applicable branding checks and publish for external users only after testing. For redirect_uri_mismatch, compare the exact scheme, domain, port, path and trailing slash against the client selected for that environment.
 
 [Google web OAuth guide](https://developers.google.com/identity/protocols/oauth2/web-server) · [Auth.js Google provider](https://authjs.dev/getting-started/providers/google)
+
+## Diagnose a Configuration redirect
+
+The public error hides several OAuth failures. On Fly the authorized redirect URI is exactly `https://gradreach-agent.fly.dev/api/auth/callback/google`. Keep `AUTH_URL=https://gradreach-agent.fly.dev` and `AUTH_TRUST_HOST=true` behind the trusted proxy. Keep the same strong `AUTH_SECRET` on every instance. Confirm that `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` belong to the same enabled web client.
+
+Run `fly logs -a gradreach-agent` while trying once in a new private window. Read only the category following `[account] auth_provider_failed`. Never share callback URLs with query strings, raw logs, tokens or secrets.
+
+- `invalid_client` points to client credentials. `redirect_uri_mismatch` means compare the exact callback origin and path.
+- `InvalidCheck` means check state, nonce or PKCE cookies, secure forwarding, origin and secret consistency. `invalid_grant` can indicate a reused or expired authorization code.
+- `UntrustedHost` and `MissingSecret` indicate server settings. Generic callback errors alone cannot identify a credential problem.
+- Existing password users should sign in with their password and explicitly link Google under Profile. Matching an email alone never links accounts.
