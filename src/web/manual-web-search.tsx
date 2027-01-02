@@ -48,10 +48,34 @@ export function ManualWebSearch({ countries, fields, researchInterests, provider
 
   return <section className={ui.panel} aria-labelledby="manual-search-heading">
     <div className={ui.cardTopline}>
-      <h2 id="manual-search-heading" className="font-display text-xl font-bold text-ink">Your research focus</h2>
+      <h2 id="manual-search-heading" className="font-display text-xl font-bold text-ink">Search by country</h2>
       <Link className="text-sm font-semibold text-green underline underline-offset-4" href="/profile#profile-2">Edit profile</Link>
     </div>
-    <dl className="my-5 grid gap-4">
+    <form onSubmit={event => {
+      event.preventDefault();
+      void submit(new FormData(event.currentTarget));
+    }} className="mt-4">
+      <label className={ui.formLabel}>Where would you like to study?
+        <select name="region" className={ui.input} value={country} onChange={event => setSelection(event.target.value)}
+          disabled={active || !countries.length} required>
+          {!countries.length && <option value="">Add a country in your profile</option>}
+          {countries.map(item => <option key={item} value={item}>{item}</option>)}
+        </select>
+      </label>
+      <button type="submit" className={ui.primaryButton + ' mt-4 w-full rounded-full'} disabled={Boolean(reason)}
+        aria-describedby={reason ? 'manual-search-status' : undefined}>
+        {active ? 'Searching…' : 'Find professors with Gemini'}
+      </button>
+      <p className="my-4 text-sm leading-6 text-muted">Gemini searches the web using your country, fields and interests below. Keep personal details out of your preferences. <Link href="/privacy" className="underline">Privacy</Link></p>
+      <div id="manual-search-status" role="status" aria-live="polite" className="mt-2 text-sm text-muted">
+        {active ? <span className="inline-flex items-center gap-2 text-green">
+          <span aria-hidden="true" className="size-2 rounded-full bg-green motion-safe:animate-pulse"/>
+          {messages[stage ?? 'starting'] ?? 'Checking results'}
+        </span> : reason}
+      </div>
+      {error && <p className={ui.warning} role="alert">{error} <button type="button" className="underline" onClick={() => router.refresh()}>Refresh history</button></p>}
+    </form>
+    <dl className="mt-5 grid gap-4 rounded-2xl bg-paper p-4">
       {fields.length > 0 && <div>
         <dt className={ui.eyebrow}>Fields</dt>
         <dd className="mt-1 font-semibold text-ink [overflow-wrap:anywhere]">{fields.join(' · ')}</dd>
@@ -65,29 +89,5 @@ export function ManualWebSearch({ countries, fields, researchInterests, provider
         </dd>
       </div>
     </dl>
-    <form onSubmit={event => {
-      event.preventDefault();
-      void submit(new FormData(event.currentTarget));
-    }} className="border-t border-line pt-5">
-      <label className={ui.formLabel}>Where would you like to study?
-        <select name="region" className={ui.input} value={country} onChange={event => setSelection(event.target.value)}
-          disabled={active || !countries.length} required>
-          {!countries.length && <option value="">Add a country in your profile</option>}
-          {countries.map(item => <option key={item} value={item}>{item}</option>)}
-        </select>
-      </label>
-      <button type="submit" className={ui.primaryButton + ' mt-4 w-full sm:w-auto'} disabled={Boolean(reason)}
-        aria-describedby={reason ? 'manual-search-status' : undefined}>
-        {active ? 'Searching…' : 'Find professors with Gemini'}
-      </button>
-      <p className="my-4 text-sm leading-6 text-muted">Gemini uses your fields, interests and selected country to search the web. Keep personal details out of these preferences. <Link href="/privacy" className="underline">Privacy</Link></p>
-      <div id="manual-search-status" role="status" aria-live="polite" className="mt-2 text-sm text-muted">
-        {active ? <span className="inline-flex items-center gap-2 text-green">
-          <span aria-hidden="true" className="size-2 rounded-full bg-green motion-safe:animate-pulse"/>
-          {messages[stage ?? 'starting'] ?? 'Checking results'}
-        </span> : reason}
-      </div>
-      {error && <p className={ui.warning} role="alert">{error} <button type="button" className="underline" onClick={() => router.refresh()}>Refresh history</button></p>}
-    </form>
   </section>;
 }

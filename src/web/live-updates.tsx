@@ -1,5 +1,6 @@
 'use client';
 
+import { StudioIcon } from './studio-icon.tsx';
 import { useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
@@ -61,7 +62,6 @@ export function LiveUpdates({ children, navigation }: { children: ReactNode; nav
   const refresh = useEffectEvent(() => router.refresh());
   const feed = useRef<ReturnType<typeof startLiveFeed> | null>(null);
   const [runs, setRuns] = useState<LiveRun[]>([]);
-  const [error, setError] = useState(false);
   const pending = useRef(0);
   const [controls] = useState(() => ({
     track(change: number) {
@@ -90,23 +90,66 @@ export function LiveUpdates({ children, navigation }: { children: ReactNode; nav
     };
   }, []);
 
-  const notices = runs.filter(run => run.state === 'running' || run.unread);
   return <LiveContext.Provider value={controls}>
-    {navigation}
-    <div role="status" aria-live="polite" aria-relevant="additions text" className="mx-auto max-h-52 overflow-y-auto max-w-[1280px] px-4 sm:px-6 lg:px-8">
-      {notices.map(run => <div key={run.id} className="my-2 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white px-4 py-3 text-sm">
-        <div className="mr-auto">
-          <strong>{run.kind === 'professor' ? 'Professor search' : 'Programs and funding'} · {label(run)}</strong>
-          <p className="m-0 text-muted">{run.searched} {run.searched === 1 ? 'search' : 'searches'} · {run.scanned} {run.scanned === 1 ? 'result' : 'results'} scanned · {run.saved} saved</p>
-          {run.state === 'running' && run.saved > 0 && <LatestMatches id={run.id} saved={run.saved}/>}
-        </div>
-        <a className="font-semibold text-green underline" href={liveRunResultsUrl(run)}>View results</a>
-        {run.state !== 'running' && <button type="button" className="p-2 font-semibold" onClick={async () => {
-          setError(!await feed.current?.dismiss(run.id));
-        }}>Dismiss</button>}
-      </div>)}
-      {error && <p className={ui.warning}>We couldn’t dismiss that notice. Please try again.</p>}
-    </div>
+    <ActivityContext.Provider value={{ runs, dismiss: async id => Boolean(await feed.current?.dismiss(id)) }}>
+      {navigation}
+    </ActivityContext.Provider>
     {children}
   </LiveContext.Provider>;
+}
+
+const ActivityContext = createContext<{ runs: LiveRun[]; dismiss(id: string): Promise<boolean> }>({
+  runs: [], dismiss: async () => false,
+});
+
+export function SearchActivity() {
+  const { runs, dismiss } = useContext(ActivityContext);
+  const panel = useRef<HTMLDialogElement>(null);
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const active = runs.filter(run => run.state === 'running');
+  const finished = runs.filter(run => run.state !== 'running' && run.unread);
+
+  async function markRead(entries: LiveRun[]) {
+    setBusy(true);
+    setError(false);
+    for (const entry of entries) {
+      if (!await dismiss(entry.id)) { setError(true); break; }
+    }
+    setBusy(false);
+  }
+
+  return <>
+    <button type="button" aria-label="Search activity" title="Search activity" aria-haspopup="dialog"
+      className="relative flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full hover:bg-paper"
+      onClick={() => panel.current?.showModal()}>
+      <StudioIcon name="bell"/>
+      {active.length > 0 ? <span className="rounded-full bg-green-soft px-2 text-xs font-semibold text-green-dark max-lg:absolute max-lg:right-0 max-lg:top-0 max-lg:bg-green max-lg:p-1"><span className="max-lg:hidden">Searching…</span></span>
+        : finished.length > 0 && <span className="absolute right-0 top-0 rounded-full bg-[#ffcb83] px-1.5 text-xs font-bold text-[#26332a]">{finished.length}</span>}
+    </button>
+    <span role="status" className="sr-only">{active.length} searches running, {finished.length} unread search updates</span>
+    <dialog ref={panel} aria-label="Search activity" className="studio-dialog">
+      <header className="flex items-center justify-between border-b border-line p-5">
+        <h2 className="text-xl font-semibold">Search activity</h2>
+        <button className="grid size-11 place-items-center rounded-full bg-paper" onClick={() => panel.current?.close()} aria-label="Close activity"><StudioIcon name="close"/></button>
+      </header>
+      <div className="space-y-4 overflow-y-auto p-5">
+        {!active.length && !finished.length && <p className={ui.note}>You’re caught up. Live searches and new results will appear here.</p>}
+        {finished.length > 0 && <button disabled={busy} className={ui.secondaryButton} onClick={() => markRead(finished)}>Mark all as read</button>}
+        {error && <p role="alert" className={ui.warning}>Couldn’t update activity. Try again.</p>}
+        {[...active,...finished].map(run => <article key={run.id} className="rounded-2xl border border-line p-4 text-sm">
+          <h3 className="font-bold">{run.kind === 'professor' ? 'Professors' : 'Programs and funding'}</h3>
+          <p className="my-1">{label(run)}</p>
+          {run.state === 'failed' && !run.scanned ? <p className="text-muted">No pages were scanned. Open the run for details.</p>
+            : <p className="text-muted">{run.searched} searches · {run.scanned} scanned · {run.saved} saved</p>}
+          {run.state === 'running' && run.saved > 0 && <LatestMatches id={run.id} saved={run.saved}/>}
+          <div className="mt-2 flex items-center justify-between">
+            <a className="font-semibold text-green underline" href={liveRunResultsUrl(run)}>{run.saved ? 'View results' : 'View run'}</a>
+            {run.state !== 'running' && <button disabled={busy} className="min-h-11 px-2 font-medium" onClick={() => markRead([run])}>Mark as read</button>}
+          </div>
+        </article>)}
+      </div>
+      <a href="/inbox" className="block border-t border-line p-5 font-semibold text-green">Reminders &amp; support →</a>
+    </dialog>
+  </>;
 }

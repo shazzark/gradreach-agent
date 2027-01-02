@@ -30,6 +30,17 @@ export default async function OutreachPage({ searchParams }: { searchParams: Pro
     {deliveryRuntime.state === 'worker_down' ? <p className={`${ui.danger} mb-4`} role="alert"><strong>Worker is not running. Please start the scheduler process.</strong><br/>{deliveryRuntime.detail}</p> : null}
     {query.state === 'unavailable' ? <p className={ui.warning} role="status">Outreach control operation could not be completed. No sending was initiated by this website.</p> : query.state === 'saved' ? <p className={ui.note} role="status">Outreach queue settings updated.</p> : null}
 
+    <dl className="grid grid-cols-2 gap-4 rounded-3xl bg-[#103e33] p-5 text-white sm:grid-cols-4 sm:p-7">
+      {[
+        ['Queued', attempts.filter(a => a.state === 'queued').length],
+        ['Sent', attempts.filter(a => a.state === 'sent').length],
+        ['Replied', attempts.filter(a => a.replyStatus === 'replied').length],
+        ['Follow-ups due', attempts.filter(a => a.followUpStatus === 'due').length],
+      ].map(([label, count]) => <div key={label}>
+        <dt className="text-sm text-[#bfead9]">{label}</dt>
+        <dd className="text-3xl font-semibold">{count}</dd>
+      </div>)}
+    </dl>
     <section className={`${ui.grid} ${ui.section}`}>
       <article className={`${ui.panel} flex min-w-0 flex-col`}><p className={ui.eyebrow}>Planning</p><h2 className="mb-1 mt-2 font-display text-2xl font-bold">{control.paused ? 'Planning is paused' : 'Planning is active'}</h2><p className="mb-5 text-sm text-muted">Timezone: {control.timeZone}<br/>Daily limit: {control.dailyLimit} (maximum 5)</p><form action={togglePauseAction} className="mt-auto"><button className={control.paused ? ui.primaryButton : ui.dangerButton} type="submit">{control.paused ? 'Resume queue planning' : 'Pause queue planning'}</button></form></article>
       <article className={ui.panel}><p className={ui.eyebrow}>Delivery safeguards</p><h2 className="mb-2 mt-2 font-display text-xl font-bold">{deliveryRuntime.label}</h2><p className="text-sm text-muted">{deliveryRuntime.detail}</p><p className="mb-0 rounded-xl bg-paper p-3 text-sm font-medium">Downloading a draft does not send it. Use your own mail app to send and confirm here.</p></article>

@@ -5,7 +5,7 @@ import { ApplicationSteps } from '../../../src/web/application-steps.tsx';
 import { OpportunitySearchButton } from '../../../src/web/live-updates.tsx';
 import { searchConfigured } from '../../../src/infrastructure/search-provider.ts';
 import { opportunityElapsed, opportunityRunSummary } from '../../../src/web/opportunity-run-summary.ts';
-import { ResearchHeading } from '../../../src/web/research-heading.tsx';
+import { StudyBanner } from '../../../src/web/study-banner.tsx';
 import type { Metadata } from 'next';
 import { randomUUID } from 'node:crypto';
 import { discoverOpportunitiesAction, importProgramAction, reassessProgramAction, reviewOpportunityAction } from '../../actions.ts';
@@ -44,9 +44,8 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
       (!search || `${program.name} ${program.institution}`.toLocaleLowerCase('en').includes(search));
   });
   return <main className="mx-auto min-w-0 max-w-6xl">
-    <ResearchHeading title="Programs and funding"
-      description="Compare MSc options, scholarships and graduate schemes against your goals. Check the official terms before applying."
-      action="View applications" href="/workspace?view=applications"/>
+    <StudyBanner section="programs" title="Programs and funding"
+      detail="Compare MSc options, scholarships and graduate schemes. Check the official terms before applying."/>
     {query.state === 'unavailable' ? <p className={ui.warning} role="status">We could not update your opportunities. Check the source details and try again.</p> : query.state === 'saved' ? <p className={ui.note} role="status">Program record saved.</p> : null}
     {query.state === 'duplicate' ? <p className={ui.note} role="status">An opportunity with this official source is already saved; no duplicate record was created.</p> : null}
     {query.state === 'discovered' ? <p className={ui.note} role="status">{selectedRun ? opportunityRunSummary(selectedRun) : 'Check your recent search history below.'}</p> : null}
@@ -57,14 +56,16 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
         <li key={program.id}><a className="font-semibold text-green underline" href={'#program-' + program.id}>{program.name} →</a></li>)}</ul>
       <a href="/workspace#matches" className={ui.primaryButton + ' mt-4'}>Compare matches and start a checklist</a>
     </section> : null}
-    <section className={`${ui.panel} ${ui.section}`} aria-label="Manual opportunity discovery">
-      <div className={ui.cardTopline}><div><p className={ui.eyebrow}>Gemini web search</p><h2 className={`${ui.sectionTitle} mb-0 mt-1`}>Discover programs, scholarships and careers</h2></div><span className={ui.tag}>Manual · up to 5 countries</span></div>
-      <p className="mt-3 text-sm text-muted">Gemini searches for pages matching your profile. Open each source to confirm eligibility, deadlines and how to apply.</p>
-      <p className="text-sm"><a className="font-semibold text-green underline" href="/discovery">Find professors</a></p>
-      {!profile.applicant.target.researchInterests.length ? <p className={ui.warning}><a className="font-semibold underline" href="/profile#profile-2">Add a research interest</a> to start searching.</p> : null}
-      {!configured.length && <p className={ui.warning}><a href="/profile" className="underline">Set a target country</a> to search.</p>}
-      {!providerReady && <p className={ui.warning}>Gemini search is not configured. You can still import records below.</p>}
-      <form action={discoverOpportunitiesAction} className={ui.stack}>
+    <section className={ui.panel + ' mb-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'} aria-label="Manual opportunity discovery">
+      <div className="grid min-w-0 gap-2">
+        <div className={ui.cardTopline}><div><p className={ui.eyebrow}>Gemini web search</p><h2 className={`${ui.sectionTitle} mb-0 mt-1`}>Discover programs, scholarships and careers</h2></div></div>
+        <p className="mt-3 text-sm text-muted">Gemini searches for pages matching your profile. Open each source to confirm eligibility, deadlines and how to apply.</p>
+        <a className="text-sm font-semibold text-green underline" href="/workspace?view=applications">View applications →</a>
+        {!profile.applicant.target.researchInterests.length ? <p className={ui.warning}><a className="font-semibold underline" href="/profile#profile-2">Add a research interest</a> to start searching.</p> : null}
+        {!configured.length && <p className={ui.warning}><a href="/profile" className="underline">Set a target country</a> to search.</p>}
+        {!providerReady && <p className={ui.warning}>Gemini search is not configured. You can still import records below.</p>}
+      </div>
+      <form action={discoverOpportunitiesAction} className={ui.stack + ' rounded-2xl bg-paper p-4'}>
         <input type="hidden" name="requestId" value={randomUUID()}/>
         <label className={ui.formLabel}>Search location
           <select name="country" className={ui.input}>
@@ -77,8 +78,10 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
       {!selectedRun && opportunityRuns[0]?.stopReasons.includes('budget_exhausted') && <p className={ui.warning} role="status">The last run reached your daily search budget. Try again on the next discovery day.</p>}
     </section>
 
-    <ExtractionPanel state={query.state}/>
-    <details className={ui.section} open={query.state === 'discovered'}>
+    <div className="mb-4 rounded-3xl border border-line bg-white px-5 [&_details]:my-4">
+      <ExtractionPanel state={query.state}/>
+    </div>
+    <details className={ui.panel} open={query.state === 'discovered'}>
       <summary className={ui.sectionTitle + ' cursor-pointer'}>Opportunity discovery history ({opportunityRuns.length})</summary>
       {opportunityRuns.length ? <div className={ui.list}>{opportunityRuns.map((run) => <article className={ui.panel} key={run.id}><div className={ui.cardTopline}><div><p className={ui.eyebrow}>{run.trigger === 'scheduled' ? 'Scheduled research · ' : ''}{run.countries.join(', ') || 'No countries selected'}</p><p className="mb-0 mt-1 text-xs text-muted">{run.startedAt}{run.completedAt ? ` · finished ${run.completedAt}` : ''}{opportunityElapsed(run)}</p></div><span className={ui.status}>{run.state}</span></div><p className="mt-2 text-sm">{opportunityRunSummary(run)}</p><p className="mt-3 text-sm text-muted">{run.counts.searches} searches · {run.counts.results} results · {run.counts.pagesFetched} pages fetched · {run.counts.interestMatches} interest matches · {run.counts.saved} saved · {run.counts.duplicates} duplicates · {run.counts.rejected} rejected · {run.counts.failures} failures</p><ul className="m-0 list-none space-y-1 p-0 text-xs text-muted">{run.sources.map((source) => <li key={`${source.country}-${source.source}-${source.hosts.join(',')}`}>{source.country} · {source.source} · {source.hosts.join(', ') || 'Gemini web search'} · {source.counts.saved} saved, {source.counts.duplicates} duplicates{source.stopReasons.length ? ` · ${source.stopReasons.join(', ')}` : ''}</li>)}</ul></article>)}</div> : <p className={ui.panel}>No searches yet. Start one above to review the results here.</p>}
     </details>
@@ -93,11 +96,11 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
       </form>
     </section>
 
-    <section className={ui.section}>
-      <h2 className={ui.sectionTitle}>MSc pages linked from professor discovery</h2>
+    <details className={ui.panel}>
+      <summary className="cursor-pointer font-semibold">MSc pages linked from professor discovery ({linkedMscPages.length})</summary>
       <p className="text-sm text-muted">These source excerpts were saved during discovery. Review them before relying on a program or application detail.</p>
       <LinkedMscPages pages={linkedMscPages}/>
-    </section>
+    </details>
 
     <section className={ui.section}>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2"><h2 className={ui.sectionTitle}>Your opportunity library</h2><span className={ui.eyebrow}>{visiblePrograms.length} matching records</span></div>
@@ -107,7 +110,7 @@ export default async function ProgramsPage({ searchParams }: { searchParams: Pro
         const stale = needsRecheck(program, now);
         const award = !stale && scholarshipChecks(program, profile, now);
         const fit = assessOpportunityFit(program, profile);
-        return <article id={'program-' + program.id} className={`${ui.panel} min-w-0 scroll-mt-36`} key={program.id}>
+        return <article id={'program-' + program.id} className={`${ui.panel} min-w-0 scroll-mt-36 [overflow-wrap:anywhere]`} key={program.id}>
           <div className={ui.cardTopline}><div className="min-w-0"><p className={ui.eyebrow}>{program.institution}</p><h3 className="mb-0 mt-1 break-words font-display text-lg font-bold">{program.name}</h3></div><span className={ui.status}>{program.reviewStatus ?? 'pending review'}</span></div>
           <p className="mb-0 mt-3 break-words text-sm text-muted">{program.country} <span aria-hidden="true">·</span> Intake {program.intake}</p>
           <p className="mb-0 mt-2 text-xs font-semibold uppercase tracking-wide text-muted">{type.replaceAll('_', ' ')} · {program.field || 'Field unknown'} · {program.degree || 'Degree not stated'}</p>

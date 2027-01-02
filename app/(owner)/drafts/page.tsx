@@ -28,6 +28,12 @@ export default async function DraftsPage({ searchParams }: { searchParams: Promi
       description="Check the recipient, message and supporting source together. Only approve a message when you are happy with the exact wording."
       action="View outreach" href="/outreach"/>
     {query.state === 'unavailable' ? <p className={ui.warning} role="status">Draft operation was not completed. Verify the source evidence and candidate state.</p> : query.state === 'saved' ? <p className={ui.note} role="status">Draft operation completed.</p> : null}
+    <ol className="my-5 grid gap-3 rounded-3xl bg-green-soft p-5 sm:grid-cols-3">
+      {['Match the recipient to their official profile.', 'Review the message and cited evidence.', 'Approve only the final wording.'].map((step,i) =>
+        <li key={step} className="flex gap-3 text-sm font-medium text-green-dark">
+          <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-white">{i+1}</span>{step}
+        </li>)}
+    </ol>
     {reviewCandidates.length ? <div className={ui.list}>{reviewCandidates.map((candidate) => {
       const profileEvidence = candidate.discoveryEvidence?.find((item) => item.kind === 'professor-profile' && item.verification === 'reviewed' && item.sourceUrl === candidate.officialProfileUrl);
       const draft = savedDraft(candidate.personalizedDraft);

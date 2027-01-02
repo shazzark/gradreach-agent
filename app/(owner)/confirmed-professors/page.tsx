@@ -25,13 +25,14 @@ export default async function ConfirmedProfessorsPage({ searchParams }: { search
     </form>
     <section className={`${ui.section}`} aria-label="Saved confirmed professors">
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2"><h2 className={ui.sectionTitle}>Your professor library</h2><span className={ui.eyebrow}>{visibleSaved.length} confirmed {visibleSaved.length === 1 ? 'professor' : 'professors'}</span></div>
-      {visibleSaved.length ? <div className={ui.grid}>{visibleSaved.map((professor) => <article className={ui.panel} key={professor.stableId}>
+      {visibleSaved.length ? <div className={ui.grid}>{visibleSaved.map((professor) => <article className={ui.panel + ' [overflow-wrap:anywhere]'} key={professor.stableId}>
+        <div className="mb-4 grid size-12 place-items-center rounded-full bg-green-soft text-lg font-semibold text-green-dark" aria-hidden="true">{professor.name.trim().split(/\s+/).slice(0,2).map(part => part[0]).join('')}</div>
         <div className={ui.cardTopline}><div><p className={ui.eyebrow}>{professor.country} · {professor.institution}</p><h3 className="mb-0 mt-1 font-display text-lg font-bold">{professor.name}</h3></div><span className={`${ui.tag} ${ui.professorTag}`}>Confirmed professor</span></div>
         <NewDiscoveryBadge timestamp={freshness.timestamps.get(professor.stableId)}/><p className="mt-3 text-sm text-muted">Research status: {professor.researchStatus.replaceAll('_', ' ')}. Review: {professor.ownerDecision}.</p>
         <a className="break-all text-sm font-semibold text-green underline" href={professor.officialProfileUrl} target="_blank" rel="noreferrer">Open official profile</a>
         {professor.researchEvidence.length ? <ul className="mt-3 list-disc pl-5">{professor.researchEvidence.map((evidence, index) => <li key={`${evidence.sourceUrl}-${index}`}><a className="break-all text-sm text-green underline" href={evidence.sourceUrl} target="_blank" rel="noreferrer">Official research evidence</a><p className="text-sm text-muted">{evidence.quote}</p></li>)}</ul> : null}
         <p className="mb-0 mt-2 text-xs text-muted">Not approved for outreach, queued, or sent.</p>
-      </article>)}</div> : <p className={ui.panel}>{saved.length ? 'No professors match this filter.' : 'Your library is empty.'} <a className="font-semibold text-green underline" href={saved.length ? '/confirmed-professors' : '/discovery'}>{saved.length ? 'Show everyone' : 'Search university pages'}</a></p>}
+      </article>)}</div> : <p className="grid justify-items-center gap-4 rounded-3xl border border-dashed border-line px-5 py-12 text-center text-xl font-medium">{saved.length ? 'No professors match this filter.' : 'Your library is empty.'} <a className={ui.primaryButton} href={saved.length ? '/confirmed-professors' : '/discovery'}>{saved.length ? 'Show everyone' : 'Search university pages'}</a></p>}
     </section>
 
   </main>;

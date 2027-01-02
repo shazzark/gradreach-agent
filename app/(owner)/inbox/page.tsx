@@ -40,22 +40,40 @@ export default async function Inbox() {
     alerts.push({ id: createHash('sha256').update(ticket.reference + (ticket.closed ? 'closed' : 'open')).digest('hex'),
       title: topics[ticket.topic], label: ticket.closed ? 'Case resolved' : 'Support requested', date, href: '#support' });
   }
+  const unread = alerts.filter(a => !read.includes(a.id)).length;
   return <main className="py-8">
-    <p className={ui.eyebrow}>Updates · {alerts.filter(a => !read.includes(a.id)).length} unread</p>
-    <h1 className={ui.pageTitle}>Inbox &amp; support</h1>
+    <header className="mb-6 flex flex-wrap items-center gap-4">
+      <span aria-hidden="true" className="grid size-14 place-items-center rounded-2xl bg-[#ffdfbb] text-[#133d33]">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+          <path d="M3 12 6 4h12l3 8v8H3z"/><path d="M3 12h5a4 4 0 0 0 8 0h5"/>
+        </svg>
+      </span>
+      <div className="min-w-0 flex-1 basis-60">
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Inbox &amp; support</h1>
+        <p className="mt-1 text-sm text-muted">For live searches, open the bell in the top bar.</p>
+      </div>
+      <span className="rounded-full bg-green-soft px-4 py-2 text-sm font-semibold text-green-dark">{unread} unread</span>
+    </header>
     <div className="grid items-start gap-5 xl:grid-cols-[3fr_2fr]">
       <section className={ui.panel}>
-        <h2 className={ui.sectionTitle}>Your updates</h2>
-        <p className="mb-4 text-sm text-muted">Reminders show personal targets and reviewed deadlines due in the next seven days (UTC). Confirm dates with the institution.</p>
-        {control('reminders', reminders ? 'off' : 'on', reminders ? 'Turn reminders off' : 'Turn reminders on')}
-        {!alerts.length && <p className="mt-6">No updates yet. <Link className="underline" href="/workspace?view=applications">Review your applications</Link></p>}
-        {alerts.map(a => <article key={a.id} className="mt-4 grid gap-2 border-t border-line pt-4">
-          <p className={ui.eyebrow}>{a.label} · {a.date}</p>
-          <Link className="break-words font-semibold underline" href={a.href}>{a.title}</Link>
+        <div className={ui.cardTopline}>
+          <h2 className="text-xl font-semibold">Your updates</h2>
+          {control('reminders', reminders ? 'off' : 'on', reminders ? 'Turn reminders off' : 'Turn reminders on')}
+        </div>
+        <p className="mt-3 text-sm text-muted">{reminders ? 'Personal targets and reviewed deadlines for the next seven days (UTC). Confirm dates with the institution.' : 'Date reminders are off. Support updates will still appear here.'}</p>
+        {!alerts.length && <div className="mt-6 rounded-2xl bg-paper px-4 py-10 text-center">
+          <p className="mb-4 text-lg font-semibold">No updates yet.</p>
+          <Link className={ui.secondaryButton} href="/workspace?view=applications">Review your applications</Link>
+        </div>}
+        {alerts.map(a => <article key={a.id} className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <div className="min-w-0 flex-1 basis-48">
+            <p className={ui.eyebrow}>{a.label} · {a.date}</p>
+            <Link className="break-words font-semibold hover:underline" href={a.href}>{a.title} ↗</Link>
+          </div>
           {read.includes(a.id) ? <span className="text-sm text-muted">Read</span> : control('read', a.id, 'Mark as read')}
         </article>)}
       </section>
-      <section className={ui.panel + ' scroll-mt-24'} id="support">
+      <section className="min-w-0 scroll-mt-24 rounded-3xl bg-green-soft p-5 sm:p-7" id="support">
         <h2 className={ui.sectionTitle}>Request help</h2>
         <p className="mb-4 text-sm text-muted">Send a category and account reference to the site owner. Your documents and messages stay private. Check back here for the case status.</p>
         <form action={change} className={ui.stack}>
@@ -64,7 +82,10 @@ export default async function Inbox() {
           </label>
           <button className={ui.primaryButton} name="operation" value="open">Request support</button>
         </form>
-        {mine.map(t => <p className="mt-4 text-sm" key={t.reference}>{topics[t.topic]} · {t.closed ? 'Resolved' : 'Open'} · #{t.reference.slice(0,8)}</p>)}
+        {mine.map(t => <div className="mt-4 rounded-xl bg-white p-3 text-sm" key={t.reference}>
+          <p className="font-medium">{topics[t.topic]}</p>
+          <p className="text-muted">{t.closed ? 'Resolved' : 'Open'} · #{t.reference.slice(0,8)}</p>
+        </div>)}
       </section>
     </div>
     {owner && <section className={ui.panel + ' mt-5'}>

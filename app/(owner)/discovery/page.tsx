@@ -1,5 +1,5 @@
 import { searchConfigured } from '../../../src/infrastructure/search-provider.ts';
-import { ResearchHeading } from '../../../src/web/research-heading.tsx';
+import { StudyBanner } from '../../../src/web/study-banner.tsx';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { searchGuidance } from '../../../src/domain/search-notices.ts';
@@ -22,21 +22,27 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
   const latest = runs.find((run) => run.trigger === 'manual' && run.state !== 'running');
   const guidance = latest && searchGuidance(latest);
   return <main className="mx-auto min-w-0 max-w-6xl">
-    <ResearchHeading title="Find professors"
-      description="Look for researchers who share your interests. GradReach checks the source pages and saves potential matches for your review."
-      action="Programs and funding" href="/programs"/>
+    <StudyBanner section="discovery" title="Find professors"
+      detail="Choose a country to find researchers who share your interests. Check their work before you reach out."/>
     {query.state === 'unavailable' ? <p className={ui.warning} role="status">We couldn’t update your search settings. Check the schedule and try again.</p>
       : query.state === 'saved' ? <p className={ui.note} role="status">Schedule saved. Automatic searches require an active discovery service.</p> : null}
-    <div className="my-6 grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+    <div className="mb-5 grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
       <ManualWebSearch countries={configuredCountries} fields={fields} researchInterests={researchInterests}
         providerConfigured={searchConfigured()} running={Boolean(runningRun)} stage={runningRun?.progressStage}/>
       <aside className="grid min-w-0 gap-4" aria-label="Professor results">
-        <section className="min-w-0 rounded-2xl border border-green/15 bg-green-soft p-5 sm:p-7">
+        <section className="min-w-0 rounded-3xl border border-line bg-white p-5 sm:p-6">
           <p className={ui.eyebrow}>Latest search</p>
           {latest ? <>
             <h2 className="mt-2 font-display text-2xl font-bold text-green-dark [overflow-wrap:anywhere]">{latest.country ?? 'Professor search'}</h2>
             <p className="text-sm text-muted"><time dateTime={latest.startedAt}>{discoveryTimestamp(latest.startedAt)}</time> · {latest.state}</p>
-            <p className="my-4 text-sm leading-6 text-ink">{latest.counts.results} results scanned · {latest.counts.saved} leads saved · {latest.counts.professorsSaved ?? 0} professor records added</p>
+            <dl className="my-4 grid grid-cols-3 gap-1.5 rounded-2xl bg-green-soft p-3 text-green-dark">
+              {([['Scanned', latest.counts.results], ['Saved', latest.counts.saved], ['Professors', latest.counts.professorsSaved ?? 0]] as const).map(([label, number]) => (
+                <div key={label} className="flex min-w-0 flex-col-reverse">
+                  <dt className="text-xs [overflow-wrap:anywhere]">{label}</dt>
+                  <dd className="text-2xl font-semibold">{number}</dd>
+                </div>
+              ))}
+            </dl>
             {guidance ? <p className={ui.warning}>{guidance}</p>
               : latest.state === 'failed' ? <p className={ui.warning}>The search stopped early. Check the search details before trying again.</p>
               : !latest.counts.saved && !latest.counts.professorsSaved ? <p className="text-sm text-ink">No new matches. Check the source history or try another country.</p> : null}
@@ -46,14 +52,15 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
             <p className="mt-3 text-sm leading-6 text-ink">Your results will appear here. Review each professor’s research and university page before deciding who to contact.</p>
           </>}
         </section>
-        <div className={ui.panel}>
-          <h2 className={ui.sectionTitle}>Your research list</h2>
-          <p className="text-sm leading-6 text-muted">Unverified sources need human review. Searching never sends an email.</p>
-          <div className={ui.actions}>
-            <Link href="/leads" className={ui.secondaryButton}>Review leads</Link>
-            <Link href="/confirmed-professors" className={ui.secondaryButton}>View professors</Link>
-          </div>
-        </div>
+        <section className="rounded-3xl bg-[#ffe3c9] p-5 text-[#492e21] sm:p-6">
+          <h2 className="text-lg font-semibold">Your research list</h2>
+          <p className="my-3 text-sm">Review unverified sources before contacting anyone. Searching never sends an email.</p>
+          <nav aria-label="Research results">
+            <Link href="/leads" className="flex min-h-11 items-center justify-between border-t border-[#d9b699] text-sm font-semibold hover:underline">Review leads <span aria-hidden="true">→</span></Link>
+            <Link href="/confirmed-professors" className="flex min-h-11 items-center justify-between border-t border-[#d9b699] text-sm font-semibold hover:underline">View professors <span aria-hidden="true">→</span></Link>
+            <Link href="/programs" className="flex min-h-11 items-center justify-between border-t border-[#d9b699] text-sm font-semibold hover:underline">Explore programs <span aria-hidden="true">→</span></Link>
+          </nav>
+        </section>
       </aside>
     </div>
     <details className={ui.panel + ' mb-4'}>
