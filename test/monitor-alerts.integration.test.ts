@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { MongoClient } from 'mongodb';
+import { assertMongoTestUri, getEnabledMongoTestUri } from './mongo-test-uri.ts';
+import { recordEvent } from '../src/infrastructure/monitor-events.ts';
+import { deliveries, incidents, notifyIncident } from '../src/infrastructure/monitor-alerts.ts';
+import { tick } from '../src/infrastructure/monitor-worker.ts';
+import { inspect, sections, type Section } from '../src/infrastructure/monitor-query.ts';
+
+const uri=getEnabledMongoTestUri({enabled:process.env.RUN_MONGODB_INTEGRATION,uri:process.env.MONGODB_TEST_URI});
+test('distinct account thresholds, sanitized alerts, all drilldowns and competing workers',{skip:!uri},async t=>{
+  assertMongoTestUri(uri!);
+  const client=await MongoClient.connect(uri!);
+  const db=client.db();
+  const old=process.env;
+  process.env={NODE_ENV:'test',GRADREACH_ALERTS_ENABLED:'true',TELEGRAM_BOT_TOKEN:'123:'+'x'.repeat(30),TELEGRAM_OWNER_CHAT_ID:'123',GRADREACH_DAILY_REPORT_TIME:'21:00'};
+  const users=[randomUUID(),randomUUID(),randomUUID()];
+  const action='fixture_'+randomUUID().replaceAll('-','');
+  const now=new Date('2032-01-02T21:00:00Z');
+  const sent:string[]=[];
+  const send=async(text:string)=>{sent.push(text);return true;};
+  t.after(async()=>{
+    process.env=old;
+    await db.collection('monitor_events').deleteMany({action});
+    await incidents(db).deleteMany({action});
+    await deliveries(db).deleteMany({_id:{$in:['daily-2032-01-02',...keys]}});
+    await client.close();
+  });
+  const keys:string[]=[];
+  for(const userId of [users[0]!,users[0]!,users[1]!])
+    await recordEvent(db,{category:'gemini',action,userId,status:'failed',reason:'quota',httpStatus:429});
+  assert.equal(await incidents(db).countDocuments({action}),0);
+  await recordEvent(db,{category:'gemini',action,userId:users[2]!,status:'failed',reason:'quota',httpStatus:429});
+  const incident=await incidents(db).findOne({action});
+  assert.equal(incident?.affected,3);
+  keys.push(incident!._id+'open',incident!._id+'resolved');
+  await notifyIncident(db,incident!);
+  assert.equal(await deliveries(db).countDocuments({_id:keys[0]!}),1);
+  const requests=await inspect(db,'requests',{action,userId:users[0]!,httpStatus:'429'});
+  assert.equal(requests.totals[0]?.failed,2);
+  for (const key of Object.keys(sections)) await inspect(db,key as Section,{});
+  await recordEvent(db,{category:'gemini',action,userId:users[2]!,status:'failed',reason:'quota',httpStatus:503});
+  const upgraded=await incidents(db).findOne({action});
+  assert.equal(upgraded?.critical,true);
+  keys.push(incident!._id+'critical');
+  await notifyIncident(db,{...upgraded!,status:'resolved'});
+  await Promise.all([tick(db,now,send),tick(db,now,send)]);
+  assert.equal(sent.filter(text=>text.includes(action)).length,3);
+  assert.equal(sent.filter(text=>text.includes('2032-01-02')).length,1);
+  for (const id of users) assert.ok(sent.every(text=>!text.includes(id)));
+});

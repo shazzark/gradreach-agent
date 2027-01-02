@@ -1,3 +1,4 @@
+import { recordEvent } from './monitor-events.ts';
 import { randomUUID, createHash } from 'node:crypto';
 import type { Db } from 'mongodb';
 import { PageRecords } from '../schemas/extraction.ts';
@@ -12,11 +13,13 @@ type Job = {
 type StoredPage = PageRecords & { accountId: string; sourceUrl: string; updatedAt: Date };
 
 export class ExtractionStore {
+  private readonly db: Db;
   private readonly jobs;
   private readonly pages;
   private readonly accountId: string;
   constructor(db: Db, accountId: string) {
     if (!accountId.trim()) throw new Error('Missing workspace');
+    this.db = db;
     this.accountId = accountId;
     this.jobs = db.collection<Job>('jobs');
     this.pages = db.collection<StoredPage>('extraction_pages');
@@ -33,8 +36,10 @@ export class ExtractionStore {
 
   async latest() {
     const accountId = this.accountId;
-    await this.jobs.updateOne({ accountId, status: 'running', updatedAt: { $lt: new Date(Date.now() - 300000) } },
+    const expired = await this.jobs.updateOne({ accountId, status: 'running', updatedAt: { $lt: new Date(Date.now() - 300000) } },
       { $set: { status: 'failed', step: 'interrupted', error: 'worker_interrupted' } });
+    if (expired.modifiedCount) await recordEvent(this.db, { userId: accountId, category: 'jobs',
+      action: 'extraction', status: 'failed', reason: 'worker_interrupted' });
     return this.jobs.findOne({ accountId }, { sort: { createdAt: -1 } });
   }
 
@@ -72,6 +77,8 @@ export class ExtractionStore {
 
   private async process(job: Job, processPage: ProcessPage) {
     const { accountId, id, lease } = job;
+    const started = performance.now();
+    await recordEvent(this.db, { userId: accountId, category: 'jobs', action: 'extraction_started', status: 'success' });
     const lock = { accountId, id, lease, status: 'running' as const };
     try {
       for (const url of job.urls.slice(job.progress)) {
@@ -88,8 +95,12 @@ export class ExtractionStore {
         const saved = await this.jobs.updateOne(lock, { $inc: { progress: 1, skipped: entities?.length ? 0 : 1 }, $set: { updatedAt: new Date() } });
         if (!saved.matchedCount) throw new Error('Lost lease');
       }
-      await this.jobs.updateOne(lock, { $set: { status: 'completed', step: 'done', updatedAt: new Date() } });
+      const completed = await this.jobs.updateOne(lock, { $set: { status: 'completed', step: 'done', updatedAt: new Date() } });
+      if (completed.modifiedCount) await recordEvent(this.db, { userId: accountId, category: 'jobs',
+        action: 'extraction', status: 'success', durationMs: Math.round(performance.now() - started) });
     } catch (error) {
+      await recordEvent(this.db, { userId: accountId, category: 'jobs', action: 'extraction', status: 'failed',
+        reason: 'extraction_failed', durationMs: Math.round(performance.now() - started) });
       await this.jobs.updateOne(lock, { $set: { status: 'failed', step: 'interrupted', error: 'extraction_failed', updatedAt: new Date() } });
       throw error;
     }

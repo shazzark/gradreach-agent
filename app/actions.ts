@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { webEvent } from '../src/infrastructure/monitor-events.ts';
 import { randomUUID } from 'node:crypto';
 import { acceptDiscoveredProfessorLead, rejectDiscoveredProfessorLead } from '../src/application/discovery-lead-review.ts';
 import { triageCandidateEvidence } from '../src/application/evidence-triage.ts';
@@ -33,6 +34,9 @@ function safeId(value: string): string {
 }
 
 function actionRedirect(path: string, state: 'saved' | 'duplicate' | 'discovered' | 'unavailable' = 'saved', runId?: string): never {
+  void webEvent({ category: 'workspace', action: path.slice(1) + '_update',
+    ...(state === 'unavailable' ? { status: 'failed', reason: 'update_unavailable' } as const
+      : { status: 'success', ...(state === 'duplicate' ? { reason: 'duplicate' } : {}) } as const) });
   revalidatePath(path);
   if (state === 'saved' || state === 'discovered') publishJobProgress({
     jobId: `ws_${randomUUID().replaceAll('-', '')}`,
@@ -137,17 +141,22 @@ export async function rejectLeadAction(form: FormData): Promise<never> {
 }
 
 export async function startManualSearchAction(form: FormData): Promise<{ runId?: string; error?: string }> {
+  async function unavailable(reason: string, error: string) {
+    await webEvent({ category: 'discovery', action: 'professor_search', status: 'failed', reason });
+    return { error };
+  }
   try {
     const region = text(form, 'region');
     const mode = 'open-web';
     const hosts = OFFICIAL_HOSTS_BY_REGION[region as keyof typeof OFFICIAL_HOSTS_BY_REGION] ?? [];
-    if (!searchConfigured()) return { error: 'Gemini search is not configured.' };
+    if (!searchConfigured()) return unavailable('missing_configuration', 'Gemini search is not configured.');
     const token = randomUUID();
     const response = await withOwnerData(async (repositories) => {
       const profile = await repositories.profiles.get('primary');
-      if (!profile || !profile.applicant.target.countries.includes(region)) return { error: 'Choose a configured country.' };
-      if (!await repositories.discoverySchedule.acquireManualSearch(token)) return { error: 'A manual search is already running.' };
+      if (!profile || !profile.applicant.target.countries.includes(region)) return unavailable('country_unavailable', 'Choose a configured country.');
+      if (!await repositories.discoverySchedule.acquireManualSearch(token)) return unavailable('already_running', 'A manual search is already running.');
       try {
+        await webEvent({ category: 'discovery', action: 'professor_search_started', status: 'success' });
         const result = await runManualDiscovery({
           mode,
           repositories: {
@@ -164,7 +173,9 @@ export async function startManualSearchAction(form: FormData): Promise<{ runId?:
           onProgress: publishJobProgress,
         }, region);
         if ('id' in result && result.id) return { runId: result.id };
-        return { error: result.state === 'budget_exhausted' ? 'The daily search budget is exhausted.' : 'The search could not be started.' };
+        return result.state === 'budget_exhausted'
+          ? unavailable('budget_exhausted', 'The daily search budget is exhausted.')
+          : unavailable('search_unavailable', 'The search could not be started.');
       } finally {
         await repositories.discoverySchedule.releaseManualSearch(token);
       }
@@ -175,7 +186,7 @@ export async function startManualSearchAction(form: FormData): Promise<{ runId?:
     return response;
   } catch (error) {
     if (error instanceof Error && error.name === 'OwnerAccessDenied') redirect('/recovery/session-expired');
-    return { error: 'The search could not be started. Check the configured profile and provider.' };
+    return unavailable('search_unavailable', 'The search could not be started. Check the configured profile and provider.');
   }
 }
 
