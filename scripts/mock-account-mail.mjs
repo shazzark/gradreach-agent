@@ -7,6 +7,11 @@ if (!mailbox || process.env.MONGODB_DATABASE !== 'gradreach_browser_test') {
 }
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
+  if (String(input) === 'https://accounts.google.com/.well-known/openid-configuration') {
+    return Response.json({ issuer: 'https://accounts.google.com',
+      authorization_endpoint: 'https://consent.example.test/authorize',
+      code_challenge_methods_supported: ['S256'] });
+  }
   if (String(input) !== 'https://api.resend.com/emails') return realFetch(input, init);
   const body = JSON.parse(String(init?.body ?? '{}'));
   const code = String(body.text ?? '').match(/\b\d{6}\b/)?.[0];
