@@ -73,3 +73,74 @@ html.night {
   nav[aria-label="Mobile quick navigation"] a { overflow-wrap: anywhere; }
   #workspace-content { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
 }
+
+:root {
+  --color-paper: #f7f6f0;
+  --color-ink: #192e29;
+  --color-line: #e1e5dc;
+  --color-green-soft: #e2f3e9;
+  --shadow-soft: 0 5px 20px rgb(47 61 46 / 4%);
+}
+button:not(:disabled), summary { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+.studio-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 75px;
+  padding-inline: clamp(.6rem, 2.2vw, 2.75rem);
+}
+.studio-ask {
+  display: inline-flex;
+  gap: .5rem;
+  align-items: center;
+  background: #ffdaaa;
+  color: #2e3329;
+  min-height: 44px;
+  border-radius: 2rem;
+  padding: .5rem 1rem;
+  font-weight: 650;
+  font-size: .875rem;
+}
+.studio-ask:hover { background: #ffc582; }
+.studio-dialog {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: auto 0;
+  width: min(100%, 28rem);
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  padding-bottom: env(safe-area-inset-bottom);
+  overscroll-behavior: contain;
+}
+.studio-dialog[open] { display: flex; flex-direction: column; }
+.studio-dialog::backdrop { background: rgb(13 33 27 / 35%); backdrop-filter: blur(3px); }
+body:has(dialog[open]) { overflow: hidden; }
+#workspace-sidebar { padding: 1.25rem .65rem; }
+#workspace-sidebar nav { gap: .5rem; }
+#workspace-sidebar a { line-height: 1.25; }
+#workspace-sidebar a[aria-current] { background: #123f35; color: white; }
+#workspace-sidebar a:nth-child(5), #workspace-sidebar a:nth-child(7) { margin-top: 1rem; }
+#workspace-sidebar[data-collapsed=true] button { justify-content: center; }
+#workspace-shell #workspace-content { max-width: 1560px; }
+.studio-dock {
+  inset: auto .5rem calc(.5rem + env(safe-area-inset-bottom));
+  background: #143e34;
+  box-shadow: 0 6px 24px #123f3540;
+  padding: .32rem;
+  border-radius: 1.4rem;
+}
+@media (min-width: 1024px) {
+  #workspace-content { padding-left: 16rem; }
+  #workspace-shell:has(#workspace-sidebar[data-collapsed="true"]) #workspace-content { padding-left: 6.5rem; }
+}
+@media (max-width: 920px) {
+  .studio-top nav[aria-label="Goals"] a { padding-inline: .6rem; }
+}
+@media (max-width: 570px) {
+  .studio-top { height: 65px; }
+  .studio-ask { padding-inline: .8rem; }
+}

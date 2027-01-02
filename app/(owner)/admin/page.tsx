@@ -50,9 +50,6 @@ export default async function AdminPage({ searchParams }: {
   const { after, status } = await searchParams;
   const d = await withAdmin(admin => admin.dashboard(after));
   const metrics = [
-    ['Registrations', d.members, 'Accounts created this month'],
-    ['Signed in', d.signins?.active ?? 0, 'Distinct accounts this month'],
-    ['Returned', (d.signins?.returning ?? 0) + ' / ' + (d.signins?.previous ?? 0), 'Last month’s users who signed in again'],
     ['Discovery runs', d.runs?.total ?? 0, (d.runs?.failed ?? 0) + ' failed · ' + (d.runs?.running ?? 0) + ' running · updated this month'],
     ['Professor leads', d.sources?.trusted ?? 0, 'Trusted host · ' + (d.sources?.unverified ?? 0) + ' unverified host · all time'],
     ['Extracted programs', d.extracted?.programs ?? 0, (d.extracted?.scholarships ?? 0) + ' scholarships · all saved extractions including repeats'],
@@ -62,6 +59,11 @@ export default async function AdminPage({ searchParams }: {
     ['Mail failures', d.mailFailures, 'Recorded account email failures this month'],
     ['Database', 'Connected', 'Last read at ' + stamp(d.now)],
   ];
+  const requests = d.history.map(row => ({
+    month: row.month,
+    total: row.models.reduce((sum, model) => sum + model.calls, 0),
+  })).reverse();
+  const peak = Math.max(1, ...requests.map(r => r.total));
   return <main>
     <ResearchHeading title="Administration" description="Owner access only. Monthly figures follow UTC. Reload for the latest activity."
       href="/profile/usage/admin" action="Project usage"/>
@@ -71,12 +73,36 @@ export default async function AdminPage({ searchParams }: {
       <a href="#accounts" className={ui.secondaryButton}>Manage accounts</a>
       <a href="#activity" className={ui.secondaryButton}>Security log</a>
     </nav>
-    <section aria-label="Service overview" className={ui.grid}>
-      {metrics.map(([label, count, detail]) => <article className={ui.stat} key={label}>
-        <h2 className={ui.eyebrow}>{label}</h2>
-        <p className="my-2 text-2xl font-bold">{count}</p>
-        <p className={ui.pageDescription}>{detail}</p>
-      </article>)}
+    <section aria-label="Service overview" className="grid gap-4 xl:grid-cols-[3fr_2fr]">
+      <div className="flex min-w-0 flex-col justify-between rounded-3xl bg-[#103e33] p-6 text-white">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm text-[#bfead9]">Active accounts this month</h2>
+          <span className="rounded-full bg-[#bfead9] px-3 py-1 text-xs font-semibold text-[#103e33]">{d.now.toISOString().slice(0,7)}</span>
+        </div>
+        <p className="mb-6 mt-2 break-words text-5xl font-semibold tracking-tight">{(d.signins?.active ?? 0).toLocaleString('en')}</p>
+        <div className="grid grid-cols-2 gap-4 border-t border-white/25 pt-4">
+          <div><p className="text-2xl font-semibold">{d.members}</p><p className="text-sm text-[#bfead9]">New registrations</p></div>
+          <div><p className="text-2xl font-semibold">{d.signins?.returning ?? 0} / {d.signins?.previous ?? 0}</p><p className="text-sm text-[#bfead9]">Returned from last month</p></div>
+        </div>
+      </div>
+      <div className={ui.panel}>
+        <h2 className={ui.sectionTitle}>Gemini requests</h2>
+        <ul className="space-y-3">
+          {requests.map(({month, total}) => <li key={month}>
+            <div className="mb-1 flex justify-between gap-2 text-sm tabular-nums"><span>{month}</span><strong>{total}</strong></div>
+            <div className="h-2 rounded-full bg-paper" aria-hidden="true">
+              <div className="h-full rounded-full bg-green" style={{ width: (100 * total / peak) + '%' }}/>
+            </div>
+          </li>)}
+        </ul>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:col-span-2 xl:grid-cols-4">
+        {metrics.map(([label, count, detail]) => <article className="min-w-0 rounded-2xl border border-line bg-white p-4" key={label}>
+          <h2 className="font-medium text-muted">{label}</h2>
+          <p className="my-1 break-words text-2xl font-semibold tracking-tight">{count}</p>
+          <p className="text-xs leading-5 text-muted">{detail}</p>
+        </article>)}
+      </div>
     </section>
     <section id="research" className={ui.section + ' scroll-mt-28'}>
       <h2 className={ui.sectionTitle}>Gemini spending</h2>
@@ -114,6 +140,7 @@ export default async function AdminPage({ searchParams }: {
     </section>
     <section id="accounts" className={ui.section + ' scroll-mt-28'}>
       <h2 className={ui.sectionTitle}>Account access</h2>
+      <p className={ui.note + ' mb-3'}>Owner access follows the account ID configured on the server. Changing a database role alone cannot grant it.</p>
       <p className={ui.pageDescription}>Match the account ID before changing access. Suspension prevents new sessions and scheduled searches. Revoking sessions lets the account sign in again.</p>
       <div className={ui.list + ' mt-4'}>
         {d.accounts.map(user => <details className={ui.leadCard} key={user._id}>
@@ -143,7 +170,7 @@ export default async function AdminPage({ searchParams }: {
       {status === 'updated' && <p role="status" className={ui.note}>Change saved.</p>}
       {status === 'unchanged' && <p role="alert" className={ui.warning}>Nothing changed. Refresh and check the details.</p>}
       {!d.audit.length && <p>No actions recorded yet.</p>}
-      <ol>{d.audit.map((event, i) => <li className="break-words border-b border-line py-3 text-sm" key={i}>
+      <ol>{d.audit.map((event, i) => <li className="border-b border-line py-3 text-sm [overflow-wrap:anywhere]" key={i}>
         {stamp(event.at)} · <strong>{event.action}</strong> · {event.target}
         {event.value !== undefined && (event.action === 'threshold' ? ' · ' + event.value + '%' : ' · ' + usd(event.value))}
       </li>)}</ol>

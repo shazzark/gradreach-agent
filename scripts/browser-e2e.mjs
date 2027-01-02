@@ -132,6 +132,10 @@ try {
   await page.getByRole('link', { name: 'Complete profile' }).click();
   await page.waitForURL(/\/profile$/);
   check('onboarding opens the incomplete profile');
+  const userId = (await db.collection('users').findOne({ email }))._id;
+  await page.getByText('My account ID').click();
+  await page.getByText(userId, { exact: true }).waitFor();
+  check('profile shows the signed-in account ID');
   const profile = {
     nationality: 'Exampleland', currentLocation: 'Example City', degreeTitle: 'BSc Computing',
     degreeInstitution: 'Example College', degreeCountry: 'Exampleland', graduationYear: '2025',
@@ -184,14 +188,42 @@ try {
   assert.equal(await page.getByLabel('Next step').inputValue(), 'Confirm the official application page');
   check('synthetic program import, save, checklist and application plan persist');
   await page.goto(base + '/workspace');
-  const assistant = page.locator('details').filter({ hasText: 'Ask GradReach' }).first();
-  await assistant.locator('summary').click();
+  stage('global workspace chat');
+  await page.goto(base + '/discovery');
+  await page.getByRole('heading', { name: 'Find professors', exact: true }).waitFor();
+  await page.screenshot({ path: 'test-results/discovery-desktop.png' });
+  const assistant = page.getByRole('dialog', { name: 'Ask GradReach' });
+  await page.getByRole('button', { name: 'Ask GradReach' }).click();
   await assistant.getByRole('button', { name: 'Deadlines', exact: true }).click();
   await page.waitForFunction(() => {
-    const message = document.querySelector('details[open] p[role="status"]')?.textContent?.trim();
+    const message = document.querySelector('dialog[open] p[role="status"]')?.textContent?.trim();
     return Boolean(message && !message.includes('Checking reviewed sources'));
   });
-  check('Ask GradReach answers locally without a provider key');
+  await assistant.getByLabel('Your question').fill('What documents do I need?');
+  await assistant.getByRole('button', { name: 'Send question' }).click();
+  await assistant.getByText('What documents do I need?', { exact: true }).waitFor();
+  await assistant.getByText('What deadlines are coming up?', { exact: true }).waitFor();
+  await page.screenshot({ path: 'test-results/gradreach-chat.png' });
+  await page.keyboard.press('Escape');
+  await assistant.waitFor({ state: 'hidden' });
+  check('Ask GradReach answers locally and retains follow-ups outside the workspace feed');
+  stage('search notifications');
+  const runs = db.collection('workspace_discovery_job_runs');
+  const ids = [1,2,3].map(n => ({ userId, key: 'notification-fixture-' + n }));
+  await runs.insertMany(ids.map(_id => ({ _id, updatedAt: new Date(), run: { system: 'opportunity', state: 'failed' } })));
+  await page.goto(base + '/inbox');
+  const bell = page.getByRole('button', { name: 'Search activity' });
+  await bell.getByText('3').waitFor();
+  assert.equal(await page.getByText(/Search stopped/).first().isVisible(), false);
+  await bell.click();
+  const activity = page.getByRole('dialog', { name: 'Search activity' });
+  assert.equal(await activity.getByText('Search stopped').count(), 3);
+  await activity.getByRole('button', { name: 'Mark all as read' }).click();
+  await activity.getByText(/caught up/).waitFor();
+  assert.equal(await runs.countDocuments({ _id: { $in: ids }, liveReadAt: { $exists: true } }), 3);
+  await runs.deleteMany({ _id: { $in: ids } });
+  await page.keyboard.press('Escape');
+  check('stopped runs stay behind the bell and bulk read receipts persist');
   const privatePaths = ['/profile', '/profile/plan', '/profile/usage', '/workspace', '/programs',
     '/discovery', '/leads', '/confirmed-professors', '/drafts', '/outreach'];
   for (const path of privatePaths) {
@@ -238,6 +270,7 @@ try {
   await secondPage.waitForURL(/\/workspace/);
   await secondPage.goto(base + '/profile');
   assert.equal(await secondPage.locator('[name="degreeTitle"]').inputValue(), '');
+  assert.equal(await secondPage.getByText(userId, { exact: true }).count(), 0);
   await secondPage.goto(base + '/programs');
   assert.equal(await secondPage.getByRole('heading', { name: program.name }).count(), 0);
   await secondPage.goto(base + '/inbox');
@@ -309,6 +342,13 @@ try {
       await page.goto(base + '/workspace');
     }
     if (width === 390) {
+      await page.goto(base + '/discovery');
+      await page.getByRole('heading', { name: 'Find professors', exact: true }).waitFor();
+      await page.screenshot({ path: 'test-results/discovery-mobile.png' });
+      await page.getByRole('button', { name: 'Ask GradReach' }).click();
+      await assistant.getByLabel('Your question').waitFor();
+      await page.keyboard.press('Escape');
+      await page.goto(base + '/workspace');
       const openNavigation = page.getByRole('button', { name: 'Open navigation' });
       const openedAt = Date.now();
       await openNavigation.click();

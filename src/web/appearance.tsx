@@ -11,9 +11,9 @@ function apply(value: string) {
 export function BrowserPreferences() {
   const [update, setUpdate] = useState<ServiceWorker>();
   useEffect(() => {
-    try { apply(localStorage.getItem('appearance') ?? 'system'); } catch { apply('system'); }
+    try { apply(localStorage.getItem('appearance') ?? 'light'); } catch { apply('system'); }
     const query = matchMedia('(prefers-color-scheme: dark)');
-    const sync = () => apply(document.documentElement.dataset.theme ?? 'system');
+    const sync = () => apply(document.documentElement.dataset.theme ?? 'light');
     query.addEventListener('change', sync);
     return () => query.removeEventListener('change', sync);
   }, []);
@@ -43,8 +43,8 @@ export function BrowserPreferences() {
 }
 
 export function Appearance() {
-  const [choice, setChoice] = useState('system');
-  useEffect(() => setChoice(document.documentElement.dataset.theme ?? 'system'), []);
+  const [choice, setChoice] = useState('light');
+  useEffect(() => setChoice(document.documentElement.dataset.theme ?? 'light'), []);
   return <div className="border-t border-line p-3 text-sm">
     <label>Appearance
       <select className="mt-1 min-h-11 w-full rounded-xl bg-paper px-2" value={choice} onChange={e => {

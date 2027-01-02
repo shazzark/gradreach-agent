@@ -11,8 +11,16 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   const status = config && await (await currentSubscription()).status();
   return <main className="mx-auto max-w-3xl">
     <ResearchHeading title="My plan" description="Your existing discovery, checklists and application tracking stay available on Free." action="My usage" href="/profile/usage"/>
-    <section className={ui.panel}>
-      <p className={ui.eyebrow}>{status?.activeUntil ? 'Plus · Test access' : 'Free'}</p>
+    <div className="grid items-start gap-5 md:grid-cols-[13rem_minmax(0,1fr)]">
+    <aside className="rounded-3xl bg-[#103e33] p-6 text-white">
+      <p className="text-sm text-[#bfead9]">Current plan</p>
+      <p className="mb-4 mt-1 text-2xl font-semibold">{status?.activeUntil ? 'Plus · Test access' : 'Free'}</p>
+      <ul className="space-y-3 border-t border-white/20 pt-4 text-sm">
+        <li>✓ Discovery</li><li>✓ Checklists</li><li>✓ Applications</li>
+        {status?.activeUntil && <li>✓ Calendar export</li>}
+      </ul>
+    </aside>
+    <section className={ui.panel + ' space-y-4'}>
       <h2 className={ui.sectionTitle}>Take your application dates with you</h2>
       <p>Plus adds a calendar file for your active application targets. It leaves out your private notes.</p>
       {!config ? <p className={ui.note}>Checkout is disabled. Your free features are unchanged.</p> : <>
@@ -41,5 +49,6 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
           </details>}
       </>}
     </section>
+    </div>
   </main>;
 }
