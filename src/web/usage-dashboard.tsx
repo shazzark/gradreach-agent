@@ -1,3 +1,4 @@
+import { requireAdmin } from './admin-access.ts';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { usageOwner, type UsageRow } from '../infrastructure/usage.ts';
@@ -19,6 +20,7 @@ export async function UsageDashboard({ project }: { project: boolean }) {
   const session = await requireOwner();
   const owner = usageOwner(session.user.id);
   if (project && !owner) redirect('/recovery/forbidden');
+  if (project) await requireAdmin();
   const data = await withOwnerData(async repositories => {
     if (!repositories.usage) throw new Error('Missing account');
     return repositories.usage.snapshot(project);

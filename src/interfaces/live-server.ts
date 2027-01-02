@@ -1,3 +1,4 @@
+import { webEvent } from '../infrastructure/monitor-events.ts';
 import type { Server as HttpServer } from 'node:http';
 import { getToken } from 'next-auth/jwt';
 import { Server } from 'socket.io';
@@ -45,7 +46,10 @@ export function attachLiveServer(server: HttpServer, store = source, interval = 
       if (identity.expires <= Date.now() || !await store.current(identity)) throw new Error();
       socket.data = identity;
       next();
-    } catch { next(new Error('Unauthorized')); }
+    } catch {
+      if (store === source) void webEvent({ category: 'security', action: 'socket_connect', status: 'failed', reason: 'socket_unauthorized' });
+      next(new Error('Unauthorized'));
+    }
   });
 
   // A single non-overlapping reader per account and token version on this replica.
@@ -53,11 +57,16 @@ export function attachLiveServer(server: HttpServer, store = source, interval = 
   const readers = new Map<string, Set<string>>();
   io.on('connection', socket => {
     const identity = socket.data;
+    if (store === source) void webEvent({ userId: identity.id, category: 'socket', action: 'connect', status: 'success' });
     const key = JSON.stringify([identity.id, identity.version]);
     const existing = readers.get(key);
     const members = existing ?? new Set<string>();
     members.add(socket.id);
-    socket.on('disconnect', () => {
+    socket.on('disconnect', reason => {
+      if (store === source && ['transport error', 'ping timeout'].includes(reason)) {
+        void webEvent({ userId: identity.id, category: 'socket', action: 'disconnect', status: 'failed',
+          reason: reason === 'ping timeout' ? 'timeout' : 'transport_error' });
+      }
       members.delete(socket.id);
       if (!members.size) readers.delete(key);
     });
@@ -81,6 +90,7 @@ export function attachLiveServer(server: HttpServer, store = source, interval = 
         }
         for (const id of delivered.keys()) if (!members.has(id)) delivered.delete(id);
       } catch {
+        if (store === source) void webEvent({ userId: identity.id, category: 'socket', action: 'sync', status: 'failed', reason: 'sync_unavailable' });
         for (const id of members) io.sockets.sockets.get(id)?.disconnect(true);
       }
       if (members.size) setTimeout(sync, interval).unref();

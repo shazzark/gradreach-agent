@@ -14,6 +14,9 @@ async function startGoogle() {
 
 export function GoogleNotice({ error }: { error: string | undefined }) {
   if (!error) return null;
+  if (error === 'link_required') return <p role="alert" className={ui.warning + ' mb-4'}>
+    To connect Google, sign in with your GradReach password. In Profile, choose <strong>Link Google account</strong> and select the same Google address.
+  </p>;
   const message = error === 'Configuration' || error === 'disabled'
     ? 'Google sign-in is unavailable. Try again later or use your email and password.'
     : 'Google sign-in did not finish. If you already have a password, sign in first and link Google from Profile.';

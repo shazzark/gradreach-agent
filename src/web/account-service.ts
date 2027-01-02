@@ -1,4 +1,5 @@
 import 'server-only';
+import { webEvent } from '../infrastructure/monitor-events.ts';
 import { closeWebMongo, webMongoClient } from '../infrastructure/web-mongo.ts';
 import { MongoNetworkError, MongoParseError, MongoServerError, MongoServerSelectionError } from 'mongodb';
 import { AuthError, createAccountAuth } from '../application/account-auth.ts';
@@ -23,6 +24,7 @@ export function reportAccountFailure(action: string, error: unknown): void {
     code = error.code === 18 ? 'mongodb_authentication_failed'
       : error.code === 13 ? 'mongodb_permission_denied' : 'mongodb_operation_failed';
   } else if (error instanceof AuthError && error.status >= 500) code = 'authentication_service_unavailable';
+  void webEvent({ category: 'auth', action, status: 'failed', reason: code });
   console.error('[account] action=%s failure=%s', action, code);
 }
 

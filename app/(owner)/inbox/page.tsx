@@ -1,3 +1,4 @@
+import { requireAdmin } from '../../../src/web/admin-access.ts';
 import { createHash } from 'node:crypto';
 import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
@@ -12,6 +13,7 @@ export const metadata = { title: 'Inbox and support' };
 
 async function context() {
   const { user } = await requireOwner();
+  if (usageOwner(user.id)) await requireAdmin();
   const { client, repositories } = await webRepositories(user.id);
   return { store: inbox(client.db(process.env.MONGODB_DATABASE || undefined), user.id), repositories, owner: usageOwner(user.id) };
 }

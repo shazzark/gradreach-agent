@@ -4,7 +4,7 @@ import { MongoClient } from 'mongodb';
 import { register } from 'node:module';
 import { NextRequest } from 'next/server.js';
 import { getToken } from 'next-auth/jwt';
-import { createAccountAuth, AuthError } from '../src/application/account-auth.ts';
+import { createAccountAuth, AuthError, googleFailure } from '../src/application/account-auth.ts';
 
 // This suite runs only against an explicitly named empty local disposable database.
 test('accounts verify, rate limit, reset and revoke sessions without exposing tokens', {
@@ -255,12 +255,15 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
     await assert.rejects(auth.unlinkGoogle(first.id, first.tokenVersion));
     await assert.rejects(auth.google({ ...identity, email: mailedEmail }, identity.sub));
     const linkedIdentity = { ...identity, sub: 'other-subject', email: mailedEmail };
-    await assert.rejects(auth.google(linkedIdentity, linkedIdentity.sub));
+    await assert.rejects(auth.google(linkedIdentity, linkedIdentity.sub), (e: unknown) => googleFailure(e) === 'google_link_required');
+    await assert.rejects(auth.google({ ...linkedIdentity, email_verified: false }, linkedIdentity.sub),
+      (e: unknown) => googleFailure(e) === 'google_identity_unverified');
     const { id, tokenVersion } = await mailed.login({ email: mailedEmail, password: 'Newpassword123' });
     const link = { id, tokenVersion, ticket: await mailed.beginGoogleLink(id, tokenVersion) };
     await assert.rejects(mailed.google(identity, identity.sub, link));
     now = new Date(now.getTime() + 301_000);
-    await assert.rejects(mailed.google(linkedIdentity, linkedIdentity.sub, link));
+    await assert.rejects(mailed.google(linkedIdentity, linkedIdentity.sub, link),
+      (e: unknown) => googleFailure(e) === 'google_link_expired');
     link.ticket = await mailed.beginGoogleLink(id, tokenVersion);
     assert.equal((await mailed.google(linkedIdentity, linkedIdentity.sub, link)).id, id);
     await assert.rejects(mailed.google(linkedIdentity, linkedIdentity.sub, link));
@@ -268,13 +271,18 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
     await db.collection('users').updateOne({ email: mailedEmail }, { $set: { suspendedAt: now } });
     assert.equal(await mailed.session(id, tokenVersion), null);
     await assert.rejects(mailed.login({ email: mailedEmail, password: 'Newpassword123' }));
-    await assert.rejects(mailed.google(linkedIdentity, linkedIdentity.sub));
+    await assert.rejects(mailed.google(linkedIdentity, linkedIdentity.sub),
+      (e: unknown) => googleFailure(e) === 'account_suspended');
     await db.collection('users').updateOne({ email: mailedEmail }, { $unset: { suspendedAt: '' } });
     await mailed.unlinkGoogle(id, tokenVersion);
     assert.equal(await mailed.session(id, tokenVersion), null);
     await assert.rejects(mailed.google(linkedIdentity, linkedIdentity.sub));
   });
 
+  const monitor = await db.collection('monitor_events').find().toArray();
+  assert.ok(monitor.some(event => event.reason === 'account_locked' && event.category === 'security'));
+  assert.ok(monitor.some(event => event.category === 'mail' && event.status === 'success'));
+  assert.ok(!JSON.stringify(monitor).includes(email));
   const audit = await db.collection('auth_audit_logs').find().toArray();
   assert.ok(audit.some((event) => event.action === 'account_locked'));
   assert.ok(audit.some((event) => event.action === 'password_reset_success'));

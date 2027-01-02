@@ -1,3 +1,4 @@
+import { recordEvent } from './monitor-events.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Db } from 'mongodb';
 import { z } from 'zod';
@@ -85,6 +86,7 @@ export function budgetStatus(used: number, limit: number, reserve: number) {
 }
 
 export class UsageStore implements UsageMeter {
+  private readonly db: Db;
   private readonly events;
   private readonly budgets;
   private readonly account: string;
@@ -94,6 +96,7 @@ export class UsageStore implements UsageMeter {
 
   constructor(db: Db, userId: string, policyValue = process.env.GRADREACH_USAGE_POLICY, clock = () => new Date()) {
     if (!userId.trim()) throw new Error('Missing account');
+    this.db = db;
     this.userId = userId;
     this.account = accountKey(userId);
     this.events = db.collection<Event>('research_usage');
@@ -123,14 +126,27 @@ export class UsageStore implements UsageMeter {
     const _id = randomUUID();
     let tokens = tokenUsage(null, kind);
     await this.events.insertOne({ _id, account, month, kind, model, ...tokens, state: 'pending', updatedAt: now, estimate: null });
+    const started = performance.now();
+    let httpStatus: number | undefined;
     let state: Event['state'] = 'ok';
     try {
       return await operation(metadata => { tokens = tokenUsage(metadata, kind); });
     } catch (error) {
       state = issue(error);
+      httpStatus = safeFailureRecord(error).statusCode;
       throw error;
     } finally {
       const estimate = estimateMicros(tokens, policy);
+      await recordEvent(this.db, {
+        userId: this.userId, category: 'gemini', action: kind, model, durationMs: Math.round(performance.now() - started),
+        status: state === 'ok' ? 'success' : 'failed', ...(state !== 'ok' ? { reason: state } : {}),
+        ...(httpStatus ? { httpStatus } : {}),
+        ...(tokens.input !== null ? { input: tokens.input } : {}),
+        ...(tokens.output !== null ? { output: tokens.output } : {}),
+        ...(tokens.queries !== null ? { queries: tokens.queries } : {}),
+        ...(tokens.thinking !== null ? { thinking: tokens.thinking } : {}),
+        ...(estimate !== null ? { cost: estimate } : {}),
+      }, _id);
       await this.events.updateOne({ _id, account }, { $set: { ...tokens, state, estimate, updatedAt: this.clock() } });
       // An unknown bill (including a crash or timeout) keeps the reservation.
       if (policy && estimate !== null && estimate !== reserve) {

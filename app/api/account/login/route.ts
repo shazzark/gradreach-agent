@@ -1,3 +1,4 @@
+import { identifyRequest } from '../../../../src/infrastructure/monitor-events.ts';
 import { encode } from 'next-auth/jwt';
 import { NextResponse, type NextRequest } from 'next/server';
 import { AuthError } from '../../../../src/application/account-auth.ts';
@@ -48,11 +49,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Sign-in is unavailable.' }, { status: 503 });
     }
     const user = await withAccountAuth(accountRequestContext(request.headers), (service) => service.login(input));
+    identifyRequest(user.id);
     const secure = process.env.NODE_ENV === 'production' || trustedOrigin.startsWith('https://');
     const name = secure ? '__Secure-authjs.session-token' : 'authjs.session-token';
     const maxAge = 8 * 60 * 60;
     const token = await encode({
-      token: { accountId: user.id, tokenVersion: user.tokenVersion, name: user.name, email: user.email, role: user.role },
+      token: { loginNonce: crypto.randomUUID(), accountId: user.id, tokenVersion: user.tokenVersion, name: user.name, email: user.email, role: user.role },
       secret: process.env.AUTH_SECRET, salt: name, maxAge,
     });
     const response = NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });

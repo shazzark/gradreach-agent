@@ -1,3 +1,4 @@
+import { recordEvent } from './monitor-events.ts';
 import { planInput, type ApplicationPlan } from '../domain/application-plan.ts';
 import { UsageStore } from './usage.ts';
 import { ExtractionStore } from './extraction-store.ts';
@@ -192,9 +193,28 @@ export class AutomaticDiscoveryScheduleRepository {
   }
 }
 
+type MonitorRun = (run: DiscoveryRun | OpportunityDiscoveryRun) => Promise<void>;
+function runMonitor(db: Db, userId: string): MonitorRun {
+  return async run => {
+    const opportunity = 'system' in run && run.system === 'opportunity';
+    const reason = opportunity ? run.stopReasons.find(r => r !== 'saved') :
+      'failureCode' in run ? run.failureCode : undefined;
+    const status = run.state === 'failed' ? 'failed' : run.state === 'running' ? 'pending'
+      : run.state === 'paused' || run.state === 'not_due' ? 'cancelled' : 'success';
+    await recordEvent(db, { userId, category: 'discovery', action: opportunity ? 'program_search' : 'professor_search',
+      status, ...(status === 'failed' ? { reason: reason ?? 'discovery_failed' } :
+        run.state === 'partial' ? { reason: 'partial' } : run.state === 'completed' && !run.counts.results ? { reason: 'no_results' } : {}),
+      ...(run.completedAt ? { durationMs: Date.parse(run.completedAt) - Date.parse(run.startedAt) } : {}) });
+  };
+}
+
 export class AutomaticDiscoveryRunRepository {
   private readonly collection: Collection<StoredDiscoveryRun>;
-  constructor(collection: Collection<StoredDiscoveryRun>) { this.collection = collection; }
+  private readonly monitor: MonitorRun | undefined;
+  constructor(collection: Collection<StoredDiscoveryRun>, monitor?: MonitorRun) {
+    this.collection = collection;
+    this.monitor = monitor;
+  }
   async list(limit: number): Promise<DiscoveryRun[]> {
     return (await this.collection.find({ 'run.system': { $ne: 'opportunity' } }).sort({ 'run.startedAt': -1 }).limit(Math.max(1, Math.min(100, limit))).toArray()).map((item) => item.run as DiscoveryRun);
   }
@@ -207,7 +227,8 @@ export class AutomaticDiscoveryRunRepository {
     catch (error) { if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000) return false; throw error; }
   }
   async finish(run: DiscoveryRun): Promise<void> {
-    await this.collection.updateOne({ _id: run.id, 'run.state': 'running' }, { $set: { run, updatedAt: new Date() } });
+    const result = await this.collection.updateOne({ _id: run.id, 'run.state': 'running' }, { $set: { run, updatedAt: new Date() } });
+    if (result.modifiedCount === 1) await this.monitor?.(run);
   }
   async recordDiagnostic(runId: string, diagnostic: NonNullable<DiscoveryRun['resultDiagnostics']>[number]): Promise<void> {
     const safe = sanitizeStoredDiscoveryDiagnostic(diagnostic);
@@ -251,7 +272,11 @@ export class AutomaticDiscoveryRunRepository {
 /** Persists opportunity runs in the existing discovery_job_runs collection with a system discriminator. */
 export class OpportunityDiscoveryRunRepository {
   private readonly collection: Collection<StoredDiscoveryRun>;
-  constructor(collection: Collection<StoredDiscoveryRun>) { this.collection = collection; }
+  private readonly monitor: MonitorRun | undefined;
+  constructor(collection: Collection<StoredDiscoveryRun>, monitor?: MonitorRun) {
+    this.collection = collection;
+    this.monitor = monitor;
+  }
   async list(limit = 20): Promise<OpportunityDiscoveryRun[]> {
     return (await this.collection.find({ 'run.system': 'opportunity' }).sort({ 'run.startedAt': -1 }).limit(Math.max(1, Math.min(100, limit))).toArray()).map((item) => sanitizeOpportunityDiscoveryRun(item.run as OpportunityDiscoveryRun));
   }
@@ -275,6 +300,7 @@ export class OpportunityDiscoveryRunRepository {
   async finish(run: OpportunityDiscoveryRun): Promise<boolean> {
     const safe = sanitizeOpportunityDiscoveryRun(run);
     const result = await this.collection.updateOne({ _id: safe.id, 'run.system': 'opportunity', 'run.state': 'running' }, { $set: { run: safe, updatedAt: new Date() } });
+    if (result.modifiedCount === 1) await this.monitor?.(safe);
     return result.modifiedCount === 1;
   }
 }
@@ -953,10 +979,10 @@ export function createRepositories(db: Db): GradReachRepositories {
 }
 
 export function createUserRepositories(db: Db, userId: string): GradReachRepositories {
-  return { ...buildRepositories((name) => workspaceCollection(db, name, userId)), extraction: new ExtractionStore(db, userId), usage: new UsageStore(db, userId) };
+  return { ...buildRepositories((name) => workspaceCollection(db, name, userId), runMonitor(db, userId)), extraction: new ExtractionStore(db, userId), usage: new UsageStore(db, userId) };
 }
 
-function buildRepositories(collection: <T extends Document>(name: string) => Collection<T>): GradReachRepositories {
+function buildRepositories(collection: <T extends Document>(name: string) => Collection<T>, monitor?: MonitorRun): GradReachRepositories {
   const opportunities = new OpportunityRepository(collection<StoredOpportunity>('opportunities'));
   return {
     profiles: new ApplicantProfileRepository(collection<StoredProfile>('applicant_profiles')),
@@ -969,8 +995,8 @@ function buildRepositories(collection: <T extends Document>(name: string) => Col
     schedulerControl: new SchedulerControlRepository(collection<StoredSchedulerControl>('outreach_control')),
     schedulerHeartbeat: new SchedulerHeartbeatRepository(collection<StoredSchedulerHeartbeat>('scheduler_heartbeat')),
     discoverySchedule: new AutomaticDiscoveryScheduleRepository(collection<StoredDiscoverySchedule>('discovery_schedule')),
-    discoveryRuns: new AutomaticDiscoveryRunRepository(collection<StoredDiscoveryRun>('discovery_job_runs')),
-    opportunityDiscoveryRuns: new OpportunityDiscoveryRunRepository(collection<StoredDiscoveryRun>('discovery_job_runs')),
+    discoveryRuns: new AutomaticDiscoveryRunRepository(collection<StoredDiscoveryRun>('discovery_job_runs'), monitor),
+    opportunityDiscoveryRuns: new OpportunityDiscoveryRunRepository(collection<StoredDiscoveryRun>('discovery_job_runs'), monitor),
     discoveryChecks: new AutomaticDiscoveryEvidenceCheckRepository(collection<StoredDiscoveryCheck>('discovery_evidence_checks')),
     savedLeadReprocessRuns: new SavedLeadReprocessRunRepository(collection<StoredSavedLeadReprocessRun>('saved_lead_reprocess_runs')),
     confirmedProfessors: new ConfirmedProfessorRepository(collection<StoredConfirmedProfessor>('confirmed_professors')),
