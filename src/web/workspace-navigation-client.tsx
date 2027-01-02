@@ -1,4 +1,5 @@
 'use client';
+import { Appearance } from './appearance.tsx';
 
 import { useStopLiveUpdates } from './live-updates.tsx';
 import Link from 'next/link';
@@ -7,7 +8,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import { signOutAction } from '../../app/actions.ts';
 import { activeGoal, isWorkspaceNavigationActive, workspaceGoals, workspaceNavigation } from './workspace-navigation.ts';
 
-export function WorkspaceNavigation() {
+export function WorkspaceNavigation({ admin }: { admin: boolean }) {
   const stopUpdates = useStopLiveUpdates();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -66,7 +67,7 @@ export function WorkspaceNavigation() {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   }
 
-  const toolLinks = workspaceNavigation.filter(item => item.href !== '/workspace');
+  const toolLinks = workspaceNavigation.filter(item => item.href !== '/workspace' && (admin || item.href !== '/admin'));
   const tools = (close: () => void, compact = false) => toolLinks.map(({ href, label }) => {
     const active = !pathname.startsWith('/profile/usage') && isWorkspaceNavigationActive(pathname, href);
     return <Link key={href} href={href} onClick={close} aria-current={active ? 'page' : undefined} aria-label={compact ? label : undefined}
@@ -108,6 +109,7 @@ export function WorkspaceNavigation() {
             <Link href="/profile/usage" onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-ink no-underline hover:bg-paper">My usage</Link>
             {tools(() => setOpen(false))}
           </nav>
+          <Appearance/>
           <form action={signOutAction} onSubmit={stopUpdates} className="mt-1 border-t border-line pt-1">
             <button type="submit" className="min-h-11 w-full rounded-xl px-3 text-left text-sm font-semibold text-red hover:bg-red-soft">Sign out</button>
           </form>

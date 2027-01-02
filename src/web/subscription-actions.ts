@@ -19,3 +19,12 @@ export async function verifyAction() {
   const paid = config && await subscription.verify(config).catch(() => false);
   redirect(paid ? '/profile/plan' : '/profile/plan?state=unconfirmed');
 }
+
+export async function cancelTestPass(form: FormData) {
+  const subscription = await currentSubscription();
+  const reference = form.get('reference');
+  if (subscriptionConfig(process.env) && typeof reference === 'string' && form.get('confirm') === 'yes') {
+    await subscription.end(reference, 'cancelled');
+  }
+  redirect('/profile/plan');
+}

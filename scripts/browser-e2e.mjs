@@ -28,6 +28,7 @@ const cleanEnv = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'TEMP', 'TMP'
 const server = spawn(process.execPath, ['--import', pathToFileURL(resolve('scripts/mock-account-mail.mjs')).href,
   resolve('dist/interfaces/web-server.js')], { cwd, env: {
     ...cleanEnv, NODE_ENV: 'production', PORT: String(port), AUTH_URL: base, NEXTAUTH_URL: base,
+    AUTH_GOOGLE_ID: 'fixture-client', AUTH_GOOGLE_SECRET: 'fixture-secret',
     AUTH_TRUST_HOST: 'true', AUTH_SECRET: randomBytes(48).toString('hex'),
     MONGODB_URI: uri, MONGODB_DATABASE: 'gradreach_browser_test',
     RESEND_API_KEY: 'synthetic-browser-fixture', AUTH_MAIL_FROM: 'GradReach Test <test@example.test>',
@@ -64,7 +65,9 @@ try {
   }
   assert.ok(ready, 'Compiled server health check timed out');
   check('compiled server and MongoDB health');
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true,
+    ...(process.env.GRADREACH_TEST_CHROMIUM ? { executablePath: process.env.GRADREACH_TEST_CHROMIUM } : {}),
+  });
   const context = await browser.newContext();
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
@@ -92,6 +95,17 @@ try {
     assert.ok(response?.status() < 500, `${path} failed`);
   }
   check('public and account pages render');
+  stage('Google consent redirect');
+  await page.route('https://consent.example.test/**', route => route.fulfill({ body: 'Test consent screen' }));
+  await page.goto(base + '/login');
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  await page.waitForURL('https://consent.example.test/**');
+  const consent = new URL(page.url()).searchParams;
+  assert.equal(consent.get('redirect_uri'), base + '/api/auth/callback/google');
+  assert.equal(consent.get('scope'), 'openid email profile');
+  assert.ok(consent.has('nonce') && consent.has('state') && consent.has('code_challenge'));
+  check('Google OAuth request uses the local callback, identity scopes, state, nonce and PKCE');
+  stage('account signup');
   const email = 'browser-one@example.test';
   const password = 'SyntheticPass123';
   await page.goto(base + '/signup');
@@ -190,6 +204,20 @@ try {
   if (admin?.status() !== 403) await page.waitForURL(/\/recovery\/forbidden/);
   assert.ok(admin?.status() === 403 || page.url().endsWith('/recovery/forbidden'), 'Regular account accessed owner page');
   check('owner page denies a regular account');
+  currentStep = 'administration and support';
+  await page.goto(base + '/admin');
+  await page.waitForURL(/\/recovery\/forbidden/);
+  check('student denied access to administration');
+  await page.goto(base + '/inbox');
+  await page.getByRole('button', { name: 'Turn reminders off' }).click();
+  await page.getByRole('button', { name: 'Turn reminders on' }).waitFor();
+  await page.getByRole('button', { name: 'Request support' }).click();
+  await page.getByRole('button', { name: 'Mark as read' }).click();
+  await page.getByText('Read', { exact: true }).waitFor();
+  await page.reload();
+  await page.getByText('Read', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Turn reminders on' }).waitFor();
+  check('support case, read state and reminder preference persist');
   const secondContext = await browser.newContext();
   const secondPage = await secondContext.newPage();
   const secondEmail = 'browser-two@example.test';
@@ -212,7 +240,11 @@ try {
   assert.equal(await secondPage.locator('[name="degreeTitle"]').inputValue(), '');
   await secondPage.goto(base + '/programs');
   assert.equal(await secondPage.getByRole('heading', { name: program.name }).count(), 0);
+  await secondPage.goto(base + '/inbox');
+  await secondPage.getByText(/No updates yet/).waitFor();
+  await secondPage.getByRole('button', { name: 'Turn reminders off' }).waitFor();
   await secondContext.close();
+  check('inbox and preferences isolated across accounts');
   check('separate browser account cannot see the first profile or program');
   const recoveryContext = await browser.newContext();
   const recoveryPage = await recoveryContext.newPage();
@@ -321,11 +353,34 @@ try {
     check(`workspace ${width}x${height} has no horizontal overflow`);
   }
   await page.getByRole('button', { name: 'Account' }).click();
+  currentStep = 'appearance and installation';
+  await page.getByLabel('Appearance').selectOption('dark');
+  await page.reload();
+  await page.waitForFunction(() => document.documentElement.classList.contains('night'));
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByLabel('Appearance').selectOption('light');
+  check('theme preference persists across reload');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.waitForURL(/\/login/);
   await page.goto(base + '/workspace');
   await page.waitForURL(/\/login/);
   check('sign out revokes protected access');
+  currentStep = 'offline shell';
+  for (const size of [192, 512]) {
+    const icon = await context.request.get(base + '/api/icon?size=' + size);
+    assert.equal(icon.status(), 200);
+    assert.equal((await icon.body()).readUInt32BE(16), size);
+  }
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  const offline = await page.goto(base + '/workspace');
+  assert.equal(offline?.status(), 503);
+  await page.getByText('You’re offline').waitFor();
+  assert.deepEqual(await page.evaluate(() => caches.keys()), []);
+  await context.setOffline(false);
+  await page.getByRole('link', { name: 'Retry workspace' }).click();
+  await page.waitForURL(/\/login/);
+  check('install icons, offline recovery and private cache isolation');
   assert.deepEqual(errors, [], 'Browser JavaScript errors');
   check('no uncaught browser errors');
   process.stdout.write(`Browser checks passed: ${passed}\n`);

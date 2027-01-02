@@ -1,3 +1,4 @@
+import { GoogleSettings } from '../../../src/web/google-signin.tsx';
 import { ProfileForm } from '../../../src/web/profile-form.tsx';
 import { studyFormats } from '../../../src/domain/academic-background.ts';
 import { ResearchHeading } from '../../../src/web/research-heading.tsx';
@@ -119,5 +120,6 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
       <button className={`${ui.primaryButton} justify-self-start`} type="submit">Save profile</button>
       <p className={`${ui.muted} m-0 text-sm`}>Saving profile settings does not verify leads, change approvals, or send email.</p>
     </ProfileForm>
+    <GoogleSettings failed={query.state === 'google-error'}/>
   </main>;
 }

@@ -8,7 +8,7 @@ import { loadOwnerWorkspace } from '../src/web/owner-workspace-loader.ts';
 import { activeGoal, isWorkspaceNavigationActive, workspaceGoals, workspaceNavigation } from '../src/web/workspace-navigation.ts';
 
 test('workspace navigation covers each focused feature route and marks only its current page', () => {
-  const expected = ['/workspace', '/leads', '/confirmed-professors', '/programs', '/profile', '/drafts', '/outreach', '/discovery'];
+  const expected = ['/workspace', '/leads', '/confirmed-professors', '/programs', '/profile', '/drafts', '/outreach', '/discovery', '/inbox', '/admin'];
   assert.deepEqual(workspaceNavigation.map((item) => item.href), expected);
   for (const href of expected) assert.equal(isWorkspaceNavigationActive(href, href), true);
   assert.equal(isWorkspaceNavigationActive('/leads/123', '/leads'), true);
@@ -33,7 +33,7 @@ test('workspace tools and sign-out remain accessible in the account disclosure',
   assert.match(source, /trigger\.current\?\.focus/);
   assert.match(source, /action=\{signOutAction\}/);
   const shell = await readFile(new URL('../app/(owner)/layout.tsx', import.meta.url), 'utf8');
-  assert.match(shell, /<WorkspaceNavigation\s*\/>/);
+  assert.match(shell, /<WorkspaceNavigation admin=.{1,100}\/>/);
 });
 
 test('workspace loader uses saved repository values for profile, leads, programs and outreach counts', async () => {

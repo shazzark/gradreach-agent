@@ -29,8 +29,8 @@ async function* listVerifiedUserIds(): AsyncIterable<string> {
   const client = new MongoClient(uri);
   try {
     await client.connect();
-    const users = client.db(process.env.MONGODB_DATABASE || undefined).collection<{ _id: string; emailVerifiedAt: Date }>('users');
-    const cursor = users.find({ emailVerifiedAt: { $type: 'date' } }, { projection: { _id: 1 } });
+    const users = client.db(process.env.MONGODB_DATABASE || undefined).collection<{ _id: string; emailVerifiedAt: Date; suspendedAt?: Date | null }>('users');
+    const cursor = users.find({ suspendedAt: null, emailVerifiedAt: { $type: 'date' } }, { projection: { _id: 1 } });
     for await (const user of cursor) {
       if (typeof user._id === 'string' && user._id.length > 0 && user._id.length <= 128) yield user._id;
     }

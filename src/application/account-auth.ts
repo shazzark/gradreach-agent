@@ -13,7 +13,10 @@ export interface SessionUser {
 
 interface User extends SessionUser {
   _id: string;
-  passwordHash: string;
+  passwordHash: string | null;
+  suspendedAt?: Date | null;
+  googleSubject?: string;
+  googleLink?: { hash: string; expires: Date; version: number };
   emailVerifiedAt: Date | null;
   failedLoginCount: number;
   lockedUntil: Date | null;
@@ -54,7 +57,7 @@ type Purpose = 'verify' | 'reset';
 type SendCode = (email: string, code: string, purpose: Purpose) => Promise<void>;
 type SendWelcome = (email: string, userId: string) => Promise<void>;
 type Action = 'signup' | 'verify_email' | 'login_success' | 'login_fail' | 'account_locked'
-  | 'password_reset_request' | 'password_reset_success' | 'logout';
+  | 'password_reset_request' | 'password_reset_success' | 'logout' | 'google_link' | 'google_unlink';
 
 export class AuthError extends Error {
   status: number;
@@ -67,6 +70,17 @@ export class AuthError extends Error {
 }
 
 const address = z.object({ email: z.string().trim().max(254).email().toLowerCase() });
+const googleProfile = address.extend({
+  sub: z.string().min(1).max(255).regex(/^[!-~]+$/),
+  email_verified: z.literal(true),
+  name: z.string().trim().min(1).max(100).catch('Student'),
+});
+
+export function verifiedGoogleIdentity(profile: unknown, providerId: string) {
+  const parsed = googleProfile.safeParse(profile);
+  return parsed.success && parsed.data.sub === providerId ? parsed.data : null;
+}
+
 const password = z.string().min(8).max(72).regex(/\p{L}/u).regex(/\d/).refine((value) => !bcrypt.truncates(value));
 const registration = address.extend({ name: z.string().trim().min(1).max(100), password });
 const credentials = address.extend({ password: z.string().min(1).max(72).refine((value) => !bcrypt.truncates(value)) });
@@ -208,6 +222,7 @@ export async function createAccountAuth(
   const auditLog = db.collection('auth_audit_logs');
   await Promise.all([
     users.createIndex({ email: 1 }, { unique: true }),
+    users.createIndex({ googleSubject: 1 }, { unique: true, sparse: true }),
     verifyCodes.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     resetCodes.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     resetTickets.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
@@ -237,6 +252,21 @@ export async function createAccountAuth(
     }
   }
 
+  async function recordMailFailure() {
+    await auditLog.insertOne({ action: 'mail_failure', createdAt: clock() })
+      .catch(() => console.error('[account-mail] audit_failed'));
+  }
+
+  async function welcome(user: User) {
+    try {
+      const send = sendWelcome ?? (sendCode ? async () => {} : accountMailer().sendWelcome);
+      await send(user.email, user.id);
+    } catch {
+      await recordMailFailure();
+      console.error('[account-mail] welcome_delivery_failed');
+    }
+  }
+
   async function issue(user: User, purpose: Purpose, send: SendCode) {
     const codes = purpose === 'verify' ? verifyCodes : resetCodes;
     const now = clock();
@@ -253,7 +283,7 @@ export async function createAccountAuth(
       throw error;
     }
     try { await send(user.email, code, purpose); }
-    catch { throw mailFailure(); }
+    catch { await recordMailFailure(); throw mailFailure(); }
   }
 
   async function consume(email: string, code: string, purpose: Purpose) {
@@ -341,13 +371,7 @@ export async function createAccountAuth(
       const updated = await users.updateOne({ _id: user.id, emailVerifiedAt: null }, { $set: { emailVerifiedAt: now, updatedAt: now } });
       if (updated.modifiedCount !== 1) throw invalidCode();
       await audit('verify_email', user.email, user.id);
-      try {
-        const welcome = sendWelcome ?? (sendCode ? async () => {} : accountMailer().sendWelcome);
-        await welcome(user.email, user.id);
-      } catch {
-        // Verification must remain complete even when the mail provider fails.
-        console.error('[account-mail] welcome_delivery_failed');
-      }
+      await welcome(user);
     },
 
     async verifyReset(input: unknown) {
@@ -407,7 +431,7 @@ export async function createAccountAuth(
       if (matches && user && !user.emailVerifiedAt) {
         throw new AuthError('Email verification required', 403);
       }
-      if (!matches || !user) {
+      if (!matches || !user?.passwordHash || user.suspendedAt) {
         // Increment and set the lock together so simultaneous failures cannot lose a tier.
         const failure = await limits.findOneAndUpdate({ _id: key }, [
           { $set: { failedCount: { $add: [1, { $cond: [
@@ -432,7 +456,7 @@ export async function createAccountAuth(
         }
         throw invalidLogin();
       }
-      const updated = await users.findOneAndUpdate({ _id: user.id, tokenVersion: user.tokenVersion }, {
+      const updated = await users.findOneAndUpdate({ _id: user.id, tokenVersion: user.tokenVersion, suspendedAt: null }, {
         $set: { lastLoginAt: now, updatedAt: now, failedLoginCount: 0, lockedUntil: null },
       }, { returnDocument: 'after' });
       if (!updated) throw invalidLogin();
@@ -444,8 +468,82 @@ export async function createAccountAuth(
       }
     },
 
+    async googleStatus(id: string, tokenVersion: number) {
+      const user = await users.findOne({ _id: id, tokenVersion, suspendedAt: null, emailVerifiedAt: { $ne: null } });
+      if (!user) throw invalidLogin();
+      return { linked: Boolean(user.googleSubject), hasPassword: Boolean(user.passwordHash) };
+    },
+
+    // The caller must have just reauthenticated the session via login().
+    async beginGoogleLink(id: string, tokenVersion: number) {
+      const ticket = randomBytes(32).toString('base64url');
+      const result = await users.updateOne({
+        _id: id, tokenVersion, suspendedAt: null, emailVerifiedAt: { $ne: null },
+        passwordHash: { $type: 'string' }, googleSubject: { $exists: false },
+      }, { $set: { googleLink: {
+        hash: digest('google-link', ticket), expires: new Date(clock().getTime() + 5 * MINUTE), version: tokenVersion,
+      } } });
+      if (!result.matchedCount) throw invalidLogin();
+      return ticket;
+    },
+
+    async unlinkGoogle(id: string, tokenVersion: number) {
+      const removed = await users.findOneAndUpdate({
+        _id: id, tokenVersion, suspendedAt: null, emailVerifiedAt: { $ne: null },
+        passwordHash: { $type: 'string' }, googleSubject: { $exists: true },
+      }, { $unset: { googleSubject: '', googleLink: '' }, $inc: { tokenVersion: 1 }, $set: { updatedAt: clock() } });
+      if (!removed) throw invalidLogin();
+      await audit('google_unlink', removed.email, id);
+    },
+
+    // Auth.js validates the OIDC response. Only the provider subject identifies a
+    // returning account. Never persist OAuth tokens, photos or raw claims.
+    async google(profile: unknown, providerId: string, link?: { id: string; tokenVersion: number; ticket: string }) {
+      const identity = verifiedGoogleIdentity(profile, providerId);
+      if (!identity) throw invalidLogin();
+      const { sub: googleSubject, email, name } = identity;
+      const now = clock();
+      const active = { suspendedAt: null, emailVerifiedAt: { $ne: null } };
+      if (link) {
+        const linked = await users.findOneAndUpdate({
+          _id: link.id, ...active, email, tokenVersion: link.tokenVersion, googleSubject: { $exists: false },
+          'googleLink.hash': digest('google-link', link.ticket), 'googleLink.expires': { $gt: now },
+          'googleLink.version': link.tokenVersion,
+        }, { $unset: { googleLink: '' }, $set: { googleSubject, updatedAt: now, lastLoginAt: now } },
+        { returnDocument: 'after' });
+        if (!linked) throw invalidLogin();
+        await audit('google_link', email, linked.id);
+        return publicUser(linked);
+      }
+      const returning = () => users.findOneAndUpdate({ ...active, googleSubject, email },
+        { $set: { lastLoginAt: now, updatedAt: now } }, { returnDocument: 'after' });
+      let user = await returning();
+      if (!user) {
+        const id = randomUUID();
+        const fresh: User = {
+          id, _id: id, googleSubject, email, name, passwordHash: null, role: 'user', tokenVersion: 0,
+          failedLoginCount: 0, emailVerifiedAt: now, lockedUntil: null, lastLoginAt: now, createdAt: now, updatedAt: now,
+        };
+        try {
+          await users.insertOne(fresh);
+          user = fresh;
+        } catch (error) {
+          if (!duplicate(error)) throw error;
+          // Only a concurrent callback for the same verified identity may succeed.
+          user = await returning();
+          if (!user) throw invalidLogin();
+        }
+        if (user === fresh) {
+          await audit('signup', email, id);
+          await welcome(fresh);
+        }
+      }
+      await audit('login_success', email, user.id);
+      return publicUser(user);
+    },
+
     async session(id: string, tokenVersion: number) {
-      const user = await users.findOne({ _id: id, tokenVersion, emailVerifiedAt: { $ne: null } });
+      const user = await users.findOne({ _id: id, tokenVersion, suspendedAt: null, emailVerifiedAt: { $ne: null } });
       return user ? publicUser(user) : null;
     },
 

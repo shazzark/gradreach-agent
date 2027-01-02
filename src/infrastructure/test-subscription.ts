@@ -18,6 +18,8 @@ export function subscriptionConfig(env: Record<string, string | undefined>) {
 type Plan = {
   _id: string;
   activeUntil?: Date;
+  activeReference?: string;
+  history?: { reference: string; at: Date; event: 'verified' | 'cancelled' | 'refunded' }[];
   pending?: { reference: string; amount: number; started: Date };
 };
 type Config = NonNullable<ReturnType<typeof subscriptionConfig>>;
@@ -48,6 +50,8 @@ export class TestSubscription {
     const now = this.now();
     return {
       activeUntil: plan?.activeUntil && plan.activeUntil > now ? plan.activeUntil : null,
+      cancellable: plan?.pending?.reference ?? (plan?.activeUntil && plan.activeUntil > now ? plan.activeReference : undefined),
+      lastEvent: plan?.history?.at(-1)?.event,
       pending: !!plan?.pending && plan.pending.started.getTime() > now.getTime() - 30 * 60000,
     };
   }
@@ -90,8 +94,23 @@ export class TestSubscription {
     }
   }
 
-  async verify(config: Config) {
+  // Match the checkout shown in this browser tab. A stale cancellation or
+  // replayed refund must never revoke a subsequent pass.
+  async end(reference: string, event: 'cancelled' | 'refunded') {
+    if (!/^gr-[a-f0-9-]{36}$/.test(reference)) return false;
+    const result = await this.plans.updateOne({ _id: this.id, $or: [
+      { 'pending.reference': reference },
+      { activeReference: reference, pending: { $exists: false } },
+    ] }, {
+      $unset: { pending: '', activeReference: '', activeUntil: '' },
+      $push: { history: { event, at: this.now(), reference } },
+    });
+    return result.matchedCount === 1;
+  }
+
+  async verify(config: Config, expectedReference?: string) {
     const plan = await this.plans.findOne({ _id: this.id });
+    if (expectedReference && plan?.pending?.reference !== expectedReference) return false;
     if (!plan?.pending) return !!plan?.activeUntil && plan.activeUntil > this.now();
     const { amount, reference, started } = plan.pending;
     if (this.now().getTime() - started.getTime() >= 30 * 60000 || !/^gr-[a-f0-9-]{36}$/.test(reference)) return false;
@@ -101,7 +120,23 @@ export class TestSubscription {
         paid < started.getTime() - 60000 || paid > this.now().getTime() + 60000) return false;
     const activeUntil = new Date(paid + 30 * day);
     const result = await this.plans.updateOne({ _id: this.id, 'pending.reference': reference },
-      { $set: { activeUntil }, $unset: { pending: '' } });
+      { $set: { activeUntil, activeReference: reference }, $unset: { pending: '' },
+        $push: { history: { reference, at: this.now(), event: 'verified' } } });
     return !!result.matchedCount || !!(await this.status()).activeUntil;
   }
+}
+
+// Only the locally reserved reference identifies an account. Never trust a
+// customer address, amount, expiry or account ID from a notification.
+export async function reconcileTestPayment(db: Db, config: Config,
+  event: { type: 'charge.success' | 'refund.processed'; reference: string },
+  request = fetch, now = () => new Date()) {
+  const plans = db.collection<Plan>('test_subscriptions');
+  const { reference } = event;
+  const plan = await plans.findOne(event.type === 'charge.success' ? { 'pending.reference': reference } :
+    { $or: [{ 'pending.reference': reference }, { activeReference: reference }] }, { projection: { _id: 1 } });
+  if (!plan) return;
+  const subscription = new TestSubscription(db, plan._id, request, now);
+  if (event.type === 'refund.processed') await subscription.end(reference, 'refunded');
+  else await subscription.verify(config, reference);
 }

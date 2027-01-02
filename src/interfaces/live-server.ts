@@ -13,8 +13,8 @@ interface LiveSource {
 
 const source: LiveSource = {
   async current({ id, version }) {
-    const account = await liveDatabase().collection<{ _id: string; tokenVersion: number; emailVerifiedAt: Date | null }>('users')
-      .findOne({ _id: id, tokenVersion: version, emailVerifiedAt: { $ne: null } }, { projection: { _id: 1 } });
+    const account = await liveDatabase().collection<{ _id: string; tokenVersion: number; suspendedAt?: Date | null; emailVerifiedAt: Date | null }>('users')
+      .findOne({ _id: id, tokenVersion: version, suspendedAt: null, emailVerifiedAt: { $ne: null } }, { projection: { _id: 1 } });
     return Boolean(account);
   },
   read: id => readLiveRuns(liveDatabase(), id),

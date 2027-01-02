@@ -1,6 +1,6 @@
 # Phase 25 · Google registration and sign-in
 
-**Planned integration.** The Phase 22 release has Auth.js handlers at `/api/auth/[...nextauth]` and an empty provider list. Credentials alone cannot enable Google sign-in. The following callback and variable names are the Phase 25 contract.
+**Implemented for local testing.** Auth.js uses the existing routes at `/api/auth/[...nextauth]`. Both OAuth credentials are required. Live Google consent and cancellation still require a browser with a configured test client.
 
 ## Prepare a local OAuth client
 
@@ -20,12 +20,19 @@ AUTH_GOOGLE_SECRET=replace-with-local-client-secret
 
 Use server-only variables. Check `git check-ignore .env.local` before saving secrets. If a different port or hostname is used, change both the registered redirect URI and AUTH_URL to match exactly.
 
-## Implementation and acceptance
+## Sign-in and linking
 
-- Add Auth.js Google and a Continue with Google action on signup and login. Keep email/password login, verification, recovery, sign-out and session revocation. Hide the option if configuration is incomplete.
-- Use the provider's validated OIDC flow and state, PKCE and nonce protections as appropriate. Require verified email and a stable Google subject. Store a unique provider/subject mapping to the existing internal account UUID. Resolve that mapping before the current JWT callback checks accountId and tokenVersion. Never derive administrative access from Google claims.
-- First-time verified users receive one account, one welcome email and profile onboarding without another email PIN. Returning users reach their own workspace. Do not merge by email alone. Require an authenticated, recently reverified existing account and explicit consent to link or unlink. Block removing the final login method. Keep Gmail authorization separate.
-- After implementation restart with `npm run dev`. Test signup, repeat login, identity collisions, concurrent callbacks, cancellation, revoked sessions, missing configuration, account isolation and existing password recovery. Verify no provider tokens, OAuth codes or personal data appear in logs. Use a local test database and a test mail adapter.
+Restart GradReach after editing credentials. On a local disposable database with test mail delivery, open `/signup` or `/login` and select **Continue with Google**. Consent with an authorized test user. A new user should see workspace onboarding and receive a single welcome message without another PIN. A returning user should see the same workspace. Check that cancelling returns to sign-in, and that leaving either client variable empty hides the button. Never record callback query strings in proxy or request logs.
+
+Auth.js checks state, PKCE and nonce. Only a verified address with a matching stable Google subject is accepted. A sparse unique `users.googleSubject` index and the existing unique email index protect simultaneous registration. New accounts receive the ordinary user role. OAuth credentials and provider tokens are excluded from user records. Both sign-in methods recheck the local account and token version for each session. Suspended users lose access, including live updates.
+
+Existing accounts cannot be linked by matching email alone. Sign in by password, open **Profile settings → Google sign-in**, confirm your current password and select **Link Google account**. Choose the same verified email within five minutes. The one-use link ticket requires the active account and matching session version. A changed Google address, duplicate identity or expired ticket fails closed. Gmail mailbox permissions remain separate.
+
+To disconnect, confirm the password and select **Unlink Google and sign out**. All sessions are revoked. For Google-only accounts, use **Set a password** and verify the emailed recovery code before unlinking the last sign-in method.
+
+## Verification
+
+`node --experimental-strip-types --test test/google-signin.test.ts` checks configuration and claims. The disposable account suite in `npm run test:mongodb` checks concurrent registration, welcome delivery with a test adapter, collision, linking, expiration, replay, unlinking, suspension and revocation. Live consent and hosted redirects are separate manual checks.
 
 ## Prepare production separately
 

@@ -1,6 +1,6 @@
 import { currentSubscription } from '../../../../src/web/subscription.ts';
 import { subscriptionConfig } from '../../../../src/infrastructure/test-subscription.ts';
-import { checkoutAction, verifyAction } from '../../../../src/web/subscription-actions.ts';
+import { checkoutAction, verifyAction, cancelTestPass } from '../../../../src/web/subscription-actions.ts';
 import { ResearchHeading } from '../../../../src/web/research-heading.tsx';
 import { ui } from '../../../../src/web/ui-classes.ts';
 
@@ -20,12 +20,25 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
         <p className={ui.note}>Use test payment details only. No real payments or automatic renewals. Search limits stay the same.</p>
         {state === 'unavailable' && <p role="alert">Could not start checkout. Reload to check for a pending payment.</p>}
         {state === 'unconfirmed' && <p role="alert">Payment could not be confirmed. Complete the test checkout and check again.</p>}
+        {!status?.activeUntil && !status?.pending && status?.lastEvent &&
+          <p role="status">{status.lastEvent === 'cancelled' ? 'Test access cancelled.' :
+            status.lastEvent === 'refunded' ? 'Refund processed. Test access has ended.' :
+            'Pass expired. Start a new checkout to renew for another 30 days.'}</p>}
         {status?.activeUntil ? <>
           <p className="my-4">Test access expires {status.activeUntil.toUTCString()}. Import the downloaded file into your calendar.</p>
           <a className={ui.primaryButton} href="/api/application-calendar" download>Download calendar</a>
         </> : status?.pending ?
           <form className="mt-4" action={verifyAction}><p>Check the payment after returning from Paystack. Abandoned checkouts expire after 30 minutes.</p><button className={ui.primaryButton}>Verify test payment</button></form> :
           <form className="mt-4" action={checkoutAction}><input type="hidden" name="amount" value={config.amount}/><button className={ui.primaryButton}>Start test checkout</button></form>}
+        {status?.cancellable && (status.pending || status.activeUntil) &&
+          <details className="mt-6">
+            <summary className="cursor-pointer">Cancel test {status.pending ? 'checkout' : 'pass'}</summary>
+            <form action={cancelTestPass} className="mt-3 grid gap-3">
+              <input type="hidden" name="reference" value={status.cancellable}/>
+              <label><input type="checkbox" name="confirm" value="yes" required/> End this test checkout or pass immediately. This does not request a refund.</label>
+              <button className={ui.primaryButton}>Confirm cancellation</button>
+            </form>
+          </details>}
       </>}
     </section>
   </main>;

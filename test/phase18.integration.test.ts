@@ -45,3 +45,32 @@ test('application plans persist per account, reject stale writes and survive che
   assert.equal((await first.journey.list())[0]?.plan?.notes, '');
   assert.doesNotMatch(JSON.stringify(await first.opportunities.get(id)), /Example record/);
 });
+
+test('inbox isolates preferences and tickets, deduplicates requests and restricts resolution', {
+  skip: !uri && 'Requires opt-in disposable MongoDB',
+}, async t => {
+  const { inbox } = await import('../src/infrastructure/inbox.ts');
+  assertMongoTestUri(uri!);
+  const client = await MongoClient.connect(uri!);
+  const db = client.db();
+  const a = randomUUID(), b = randomUUID(), owner = randomUUID();
+  const prior = process.env;
+  process.env = { ...prior, GRADREACH_OWNER_ACCOUNT_ID: owner };
+  t.after(async () => {
+    process.env = prior;
+    await db.collection('support_cases').deleteMany({ account: a });
+    await db.collection<{ _id: string }>('inbox_preferences').deleteOne({ _id: a });
+    await client.close();
+  });
+  const mine = inbox(db,a), other = inbox(db,b), admin = inbox(db,owner);
+  await mine.change('reminders','off');
+  await mine.change('read','a'.repeat(64));
+  await Promise.all([mine.change('open','plan'), mine.change('open','plan')]);
+  assert.equal((await mine.load()).mine.length, 1);
+  assert.deepEqual(await other.load(), { reminders: true, read: [], mine: [], queue: [] });
+  const ref = (await admin.load()).queue.find(row => row.account === a)!.reference;
+  await assert.rejects(other.change('resolve',ref));
+  await assert.rejects(mine.change('open','arbitrary'));
+  await admin.change('resolve',ref);
+  assert.ok((await mine.load()).mine[0]?.closed);
+});

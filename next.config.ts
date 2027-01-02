@@ -19,7 +19,7 @@ const config: NextConfig = {
         ...(process.env.NODE_ENV === 'production' ? [{ key: 'Strict-Transport-Security', value: 'max-age=31536000' }] : []),
       ],
     }, {
-      source: '/:section(workspace|discovery|leads|confirmed-professors|programs|drafts|outreach|profile|login|sign-in|signup|verify-email|forgot-password|reset-password|recovery|404|api)/:path*',
+      source: '/:section(inbox|admin|workspace|discovery|leads|confirmed-professors|programs|drafts|outreach|profile|login|sign-in|signup|verify-email|forgot-password|reset-password|recovery|404|api)/:path*',
       headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
     }, ...['/', '/privacy', '/terms', '/robots.txt', '/sitemap.xml', '/llms.txt', '/gradreach.png'].map(source => ({
       source,
