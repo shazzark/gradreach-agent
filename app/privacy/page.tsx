@@ -13,6 +13,8 @@ export default function PrivacyPage() {
     <p>GradReach uses the information you provide to run your account, find relevant opportunities and keep track of your application plans.</p>
     <h2>Account and workspace data</h2>
     <p>We store your account details, applicant profile, preferences, research records, drafts and checklist progress in MongoDB. Access to workspace records is scoped to your account. We store password and one-time code hashes, use a session cookie for sign-in and record authentication events to help limit abuse.</p>
+    <h2>Operational monitoring</h2>
+    <p>For troubleshooting and security, we record activity such as sign-ins, searches, request outcomes, timing and account identifiers for up to 30 days in operational logs. The owner can investigate these events. Aggregate reports are kept for up to a year. Optional Telegram alerts contain incident summaries without account identifiers or message content. Account and payment records have separate retention periods.</p>
     <h2>Assistant conversations</h2>
     <p>Questions and answers are stored in your account until you delete the conversation. Local chat uses your workspace records. Gemini chat sends your question, recent Gemini exchanges, study goals and relevant reviewed evidence to Google. Web mode also uses Google Search. Avoid including private documents or identifying details. Deleting a chat removes the workspace copy and does not erase provider records or usage totals.</p>
     <h2>Search and email providers</h2>

@@ -109,3 +109,7 @@ See [Phase 15A extraction and recovery](docs/phase-15a-structured-extraction.md)
 ## Evaluate Ask GradReach
 
 Run `npm run eval:assistant` for the offline synthetic regression suite. See [Phase 17](docs/phase-17-evaluation.md) for the scoring rules, optional Gemini comparison and decision to defer fine-tuning.
+
+## Owner monitoring
+
+Open Administration for account activity, request investigation, incidents and reports. Follow [Phase 32C setup](docs/phase-32c-monitoring.md) for private Telegram alerts, the independent health probe and two-step administrator verification. Alerts are off by default.

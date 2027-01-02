@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -19,6 +19,7 @@ const hello = await db.admin().command({ hello: 1 });
 assert.ok(!hello.setName && !hello.msg, 'Browser tests require a standalone MongoDB');
 assert.equal((await db.listCollections().toArray()).length, 0, 'Browser database must start empty');
 
+const owner = randomUUID();
 const mailbox = await mkdtemp(join(tmpdir(), 'gradreach-mail-'));
 const port = 40000 + Math.floor(Math.random() * 18000);
 const base = `http://localhost:${port}`;
@@ -28,6 +29,7 @@ const cleanEnv = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'TEMP', 'TMP'
 const server = spawn(process.execPath, ['--import', pathToFileURL(resolve('scripts/mock-account-mail.mjs')).href,
   resolve('dist/interfaces/web-server.js')], { cwd, env: {
     ...cleanEnv, NODE_ENV: 'production', PORT: String(port), AUTH_URL: base, NEXTAUTH_URL: base,
+    GRADREACH_OWNER_ACCOUNT_ID: owner, GRADREACH_ALERTS_ENABLED: 'false',
     AUTH_GOOGLE_ID: 'fixture-client', AUTH_GOOGLE_SECRET: 'fixture-secret',
     AUTH_TRUST_HOST: 'true', AUTH_SECRET: randomBytes(48).toString('hex'),
     MONGODB_URI: uri, MONGODB_DATABASE: 'gradreach_browser_test',
@@ -95,6 +97,8 @@ try {
     assert.ok(response?.status() < 500, `${path} failed`);
   }
   check('public and account pages render');
+  await db.collection('users').insertOne({_id:owner,id:owner,email:'google@example.test',name:'Example',
+    googleSubject:'123456789012345',createdAt:new Date(),emailVerifiedAt:new Date(),tokenVersion:0,role:'user',passwordHash:null});
   stage('Google consent redirect');
   await page.route('https://consent.example.test/**', route => route.fulfill({ body: 'Test consent screen' }));
   await page.goto(base + '/login');
@@ -110,6 +114,42 @@ try {
   callback.searchParams.set('code', consent.get('nonce'));
   await page.goto(callback.href);
   assert.equal(new URL(page.url()).pathname, '/workspace', startupOutput.match(/auth_provider_failed category=\w+/)?.[0] ?? 'OAuth callback failed');
+  stage('owner analytics');
+  const incidentId=randomUUID();
+  await db.collection('monitor_incidents').insertOne({_id:incidentId,category:'gemini',action:'search',reason:'quota',
+    openedAt:new Date(),lastAt:new Date(),status:'open',occurrences:4,affected:3,critical:false});
+  for (const view of ['', '/users/'+owner,'/requests','/reports','/mfa','/alerts','/incidents','/ai/requests','/system/database']) {
+    const response=await page.goto(base+'/admin'+view);
+    assert.equal(response.status(),200,view);
+    assert.equal(new URL(page.url()).pathname,'/admin'+view);
+    await page.locator('h1').filter({hasNotText:'Loading'}).first().waitFor();
+    if(view==='/reports') {
+      await page.setExtraHTTPHeaders({'X-Forwarded-Proto':'https'});
+      await page.getByRole('button',{name:'Save snapshot'}).click();
+      await page.waitForURL(/saved=/);
+      await page.setExtraHTTPHeaders({});
+      assert.ok(!startupOutput.includes("ERR_SSL_WRONG_VERSION_NUMBER"));
+    }
+    if(view==='') {
+      await page.getByRole('link',{name:/Discovery runs.*updated this month/}).waitFor();
+      await page.screenshot({path:'test-results/monitor-overview.png'});
+    }
+    if(view==='/incidents'){
+      await page.getByRole('link',{name:'Inspect →'}).first().click();
+      await page.getByRole('button',{name:'Acknowledge'}).click();
+      await page.getByText(/Warning · acknowledged/).waitFor();
+      await page.getByRole('button',{name:'Mark resolved'}).click();
+      await page.getByText(/Warning · resolved/).waitFor();
+      assert.equal((await db.collection('monitor_incidents').findOne({_id:incidentId})).status,'resolved');
+      check('owner can acknowledge and resolve a recorded incident');
+    }
+    if(view==='/requests'){
+      await page.getByRole('link',{name:'Inspect →'}).first().click();
+      await page.getByText('Request timeline',{exact:true}).waitFor();
+    }
+  }
+  check('authenticated owner dashboard, account, request detail, reports and monitoring settings');
+  await page.goto(base+'/workspace');
   await page.getByRole('button', { name: 'Account' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.waitForURL(/\/login/);
@@ -152,6 +192,8 @@ try {
   await page.getByText('My account ID').click();
   await page.getByText(userId, { exact: true }).waitFor();
   check('profile shows the signed-in account ID');
+  assert.ok(await db.collection('monitor_events').findOne({category:'http',action:'get_workspace',userId}));
+  check('request trace records the authenticated workspace account');
   const profile = {
     nationality: 'Exampleland', currentLocation: 'Example City', degreeTitle: 'BSc Computing',
     degreeInstitution: 'Example College', degreeCountry: 'Exampleland', graduationYear: '2025',
@@ -255,7 +297,11 @@ try {
   currentStep = 'administration and support';
   await page.goto(base + '/admin');
   await page.waitForURL(/\/recovery\/forbidden/);
-  check('student denied access to administration');
+  for (const view of ['requests','reports','alerts','users/'+owner]) {
+    await page.goto(base+'/admin/'+view);
+    await page.waitForURL(/\/recovery\/forbidden/);
+  }
+  check('student denied access to administration and direct investigation links');
   await page.goto(base + '/inbox');
   await page.getByRole('button', { name: 'Turn reminders off' }).click();
   await page.getByRole('button', { name: 'Turn reminders on' }).waitFor();

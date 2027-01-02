@@ -26,6 +26,7 @@ This is the numbered roadmap for the account-based product. Implementation and l
 | 31 | Notification centre and support | [Inbox](phase-26-31-32-workspace.md) includes per-account read state, optional reminders and category-based support with owner resolution. |
 | 32 | Installable progressive web app | [PWA](phase-26-31-32-workspace.md) includes install guidance, icons, offline recovery and worker updates. Verify installation on physical devices. |
 | 32B | [Ask GradReach](phase-32b-chat.md) | Account history, local answers, Gemini and explicit web grounding. Live provider checks pending. |
+| 32C | [Owner monitoring and diagnostics](phase-32c-monitoring.md) | Request and account investigation, service drilldowns, incidents, reports, Telegram, external health probe and optional owner MFA. Live validation pending. |
 | 33 | Android and iOS | Future. Evaluate PWA adoption before committing to native apps. Validate sign-in, deep links, accessibility, notifications and store privacy disclosures. |
 | 34 | Public launch and growth | Future. Stage rollout, verify live integrations, recovery and rollback, monitor reliability and measure onboarding with consent. |
 
