@@ -1,19 +1,63 @@
 import { NextResponse } from 'next/server';
 import { workspaceNavigation } from './src/web/workspace-navigation.ts';
 import NextAuth from 'next-auth';
-import { withAccountAuth } from './src/web/account-service.ts';
+import Google from 'next-auth/providers/google';
+import { getToken } from 'next-auth/jwt';
+import { cookies, headers } from 'next/headers';
+import { googleConfigured, googleLinkCookie } from './src/web/google-config.ts';
+import { accountRequestContext, withAccountAuth } from './src/web/account-service.ts';
 import { isPublicWebsitePath } from './src/web/owner-access.ts';
+
+const secureCookie = process.env.NODE_ENV === 'production' ||
+  (process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? '').startsWith('https://');
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...(process.env.AUTH_SECRET ? { secret: process.env.AUTH_SECRET } : {}),
   trustHost: process.env.AUTH_TRUST_HOST === 'true',
-  useSecureCookies: process.env.NODE_ENV === 'production' ||
-    (process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? '').startsWith('https://'),
+  useSecureCookies: secureCookie,
   session: { strategy: 'jwt', maxAge: 8 * 60 * 60 },
-  pages: { signIn: '/login' },
-  providers: [],
+  pages: { signIn: '/login', error: '/login' },
+  logger: {
+    error() { console.error('[account] auth_provider_failed'); },
+    warn() { console.warn('[account] auth_configuration_warning'); },
+    debug() {},
+  },
+  providers: googleConfigured() ? [Google({
+    clientId: process.env.AUTH_GOOGLE_ID!,
+    clientSecret: process.env.AUTH_GOOGLE_SECRET!,
+    authorization: { params: { scope: 'openid email profile', prompt: 'select_account' } },
+    checks: ['state', 'pkce', 'nonce'],
+  })] : [],
   callbacks: {
-    async jwt({ token }) {
+    async signIn({ user, account, profile }) {
+      if (account?.provider !== 'google' || !googleConfigured() || !process.env.AUTH_SECRET) return false;
+      const jar = await cookies();
+      const ticket = jar.get(googleLinkCookie)?.value;
+      const requestHeaders = new Headers(await headers());
+      try {
+        let link: { id: string; tokenVersion: number; ticket: string } | undefined;
+        if (ticket) {
+          jar.delete(googleLinkCookie);
+          const current = await getToken({ req: { headers: requestHeaders }, secureCookie, secret: process.env.AUTH_SECRET });
+          if (typeof current?.accountId !== 'string' || typeof current.tokenVersion !== 'number') return false;
+          link = { id: current.accountId, tokenVersion: current.tokenVersion, ticket };
+        }
+        const resolved = await withAccountAuth(accountRequestContext(requestHeaders),
+          service => service.google(profile, account.providerAccountId, link));
+        // With JWT sessions and no adapter, Auth.js passes this object to jwt.
+        user.id = resolved.id;
+        user.tokenVersion = resolved.tokenVersion;
+        return true;
+      } catch {
+        console.warn('[account] google_signin_rejected');
+        return false;
+      }
+    },
+    async jwt({ token, account, user }) {
+      if (account?.provider === 'google') {
+        if (!user?.id || typeof user.tokenVersion !== 'number') return null;
+        token = { accountId: user.id, tokenVersion: user.tokenVersion };
+      }
       if (typeof token.accountId !== 'string' || typeof token.tokenVersion !== 'number') return null;
       try {
         const current = await withAccountAuth({ ip: 'session', userAgent: 'session' }, (service) =>

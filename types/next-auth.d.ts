@@ -3,6 +3,7 @@ import 'next-auth';
 import 'next-auth/jwt';
 
 declare module 'next-auth' {
+  interface User { tokenVersion?: number }
   interface Session {
     user: { id: string; tokenVersion: number; role: 'user' | 'admin' } & DefaultSession['user'];
   }

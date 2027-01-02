@@ -198,7 +198,7 @@ const pages = {
   reset: { title: 'Reset your password', description: 'First verify the code sent to your email. Then choose a new password.' },
 } as const;
 
-export function AccountPage({ kind }: { kind: keyof typeof pages }) {
+export function AccountPage({ kind, children }: { kind: keyof typeof pages; children?: React.ReactNode }) {
   const page = pages[kind];
   return <main className="min-h-screen bg-paper pb-12">
     <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-10">
@@ -218,6 +218,7 @@ export function AccountPage({ kind }: { kind: keyof typeof pages }) {
       </div>
       <div className="rounded-b-3xl border border-line bg-white p-6 shadow-soft sm:p-9">
       {kind !== 'forgot' && kind !== 'reset' && <p className="mb-6 text-sm leading-6 text-muted">{page.description}</p>}
+      {children}
       <AccountForm kind={kind}/>
       <nav aria-label="Account links" className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-5 text-sm">
         {kind !== 'login' && <Link className="font-semibold text-green underline" href="/login">Sign in</Link>}

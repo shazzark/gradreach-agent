@@ -244,6 +244,37 @@ test('accounts verify, rate limit, reset and revoke sessions without exposing to
   await mailed.reset({ ticket: resetTicket.ticket, password: 'Newpassword123' });
   assert.ok(await mailed.login({ email: mailedEmail, password: 'Newpassword123' }));
 
+  await t.test('Google registration, explicit linking, session revocation and suspension', async () => {
+    const identity = { email: 'google@example.test', sub: 'test-subject', email_verified: true, role: 'admin' };
+    const welcomeBefore = welcomed.length;
+    const [first, repeat] = await Promise.all([auth.google(identity, identity.sub), auth.google(identity, identity.sub)]);
+    assert.equal(first.id, repeat.id);
+    assert.equal(first.role, 'user');
+    assert.equal(welcomed.length, welcomeBefore + 1);
+    assert.ok(await auth.session(first.id, first.tokenVersion));
+    await assert.rejects(auth.unlinkGoogle(first.id, first.tokenVersion));
+    await assert.rejects(auth.google({ ...identity, email: mailedEmail }, identity.sub));
+    const linkedIdentity = { ...identity, sub: 'other-subject', email: mailedEmail };
+    await assert.rejects(auth.google(linkedIdentity, linkedIdentity.sub));
+    const { id, tokenVersion } = await mailed.login({ email: mailedEmail, password: 'Newpassword123' });
+    const link = { id, tokenVersion, ticket: await mailed.beginGoogleLink(id, tokenVersion) };
+    await assert.rejects(mailed.google(identity, identity.sub, link));
+    now = new Date(now.getTime() + 301_000);
+    await assert.rejects(mailed.google(linkedIdentity, linkedIdentity.sub, link));
+    link.ticket = await mailed.beginGoogleLink(id, tokenVersion);
+    assert.equal((await mailed.google(linkedIdentity, linkedIdentity.sub, link)).id, id);
+    await assert.rejects(mailed.google(linkedIdentity, linkedIdentity.sub, link));
+    assert.equal((await mailed.google(linkedIdentity, linkedIdentity.sub)).id, id);
+    await db.collection('users').updateOne({ email: mailedEmail }, { $set: { suspendedAt: now } });
+    assert.equal(await mailed.session(id, tokenVersion), null);
+    await assert.rejects(mailed.login({ email: mailedEmail, password: 'Newpassword123' }));
+    await assert.rejects(mailed.google(linkedIdentity, linkedIdentity.sub));
+    await db.collection('users').updateOne({ email: mailedEmail }, { $unset: { suspendedAt: '' } });
+    await mailed.unlinkGoogle(id, tokenVersion);
+    assert.equal(await mailed.session(id, tokenVersion), null);
+    await assert.rejects(mailed.google(linkedIdentity, linkedIdentity.sub));
+  });
+
   const audit = await db.collection('auth_audit_logs').find().toArray();
   assert.ok(audit.some((event) => event.action === 'account_locked'));
   assert.ok(audit.some((event) => event.action === 'password_reset_success'));
