@@ -84,7 +84,7 @@ export default function WelcomePage() {
           <h2 className={heading}>How do I find MSc programs in a specific country?</h2>
           <ol className={body + ' list-decimal space-y-3 pl-5 marker:font-bold'}>
             <li>Save the country and your interests in Profile. In Find matches, choose the country and start a search of official program and funding sites.</li>
-            <li>Choose a country from your profile and search the web with Gemini for professors who share your research interests.</li>
+            <li>Choose a country from your profile and search the web for professors who share your research interests.</li>
             <li>Review the leads. Check the original university profile to confirm the professor’s identity and research.</li>
             <li>Open Programs for source-backed application instructions when available. Check the university site for missing details.</li>
           </ol>
@@ -92,7 +92,7 @@ export default function WelcomePage() {
         <div className="space-y-10">
           <section>
             <h2 className={heading}>How does GradReach verify official sources?</h2>
-            <p className={body}>GradReach checks the pages Gemini finds and flags unverified sources. Each supported fact keeps its source URL and the date checked. Open the page to review the evidence before accepting it. Professor leads from unverified hosts go to human review and cannot be drafted or approved.</p>
+            <p className={body}>GradReach checks the pages it finds and flags unverified sources. Each supported fact keeps its source URL and the date checked. Open the page to review the evidence before accepting it. Professor leads from unverified hosts go to human review and cannot be drafted or approved.</p>
           </section>
           <section>
             <h2 className={heading}>Security</h2>

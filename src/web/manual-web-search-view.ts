@@ -8,6 +8,6 @@ export function manualSearchDisabledReason(input: {
     return 'Add a field or research interest to your profile to start searching.';
   }
   if (!input.country || !input.countries.includes(input.country)) return 'Select a country from your profile.';
-  if (!input.providerConfigured) return 'Gemini search is unavailable. The site operator needs to configure the search key.';
+  if (!input.providerConfigured) return 'Web search is unavailable. The site operator needs to configure the search key.';
   return '';
 }

@@ -149,7 +149,7 @@ export async function startManualSearchAction(form: FormData): Promise<{ runId?:
     const region = text(form, 'region');
     const mode = 'open-web';
     const hosts = OFFICIAL_HOSTS_BY_REGION[region as keyof typeof OFFICIAL_HOSTS_BY_REGION] ?? [];
-    if (!searchConfigured()) return unavailable('missing_configuration', 'Gemini search is not configured.');
+    if (!searchConfigured()) return unavailable('missing_configuration', 'Web search is not configured.');
     const token = randomUUID();
     const response = await withOwnerData(async (repositories) => {
       const profile = await repositories.profiles.get('primary');

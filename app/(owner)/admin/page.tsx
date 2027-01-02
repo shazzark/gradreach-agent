@@ -74,7 +74,7 @@ export default async function AdminPage({ searchParams }: {
       href="/profile/usage/admin" action="Project usage"/>
     <nav aria-label="Administration sections" className="mb-6 flex flex-wrap gap-2">
       <a href="/inbox" className={ui.secondaryButton}>Support inbox</a>
-      <a href="#research" className={ui.secondaryButton}>Gemini spending</a>
+      <a href="#research" className={ui.secondaryButton}>AI and search spending</a>
       <a href="#accounts" className={ui.secondaryButton}>Manage accounts</a>
       <a href="#activity" className={ui.secondaryButton}>Security log</a>
     </nav>
@@ -91,7 +91,7 @@ export default async function AdminPage({ searchParams }: {
         </div>
       </div>
       <div className={ui.panel}>
-        <h2 className={ui.sectionTitle}><a href="/admin/ai/requests">Gemini requests <Arrow/></a></h2>
+        <h2 className={ui.sectionTitle}><a href="/admin/ai/requests">AI and search requests <Arrow/></a></h2>
         <ul className="space-y-3">
           {requests.map(({month, total}) => <li key={month}>
             <div className="mb-1 flex justify-between gap-2 text-sm tabular-nums"><a href={'/admin/ai/requests?month='+month}>{month} <Arrow/></a><strong>{total}</strong></div>
@@ -120,7 +120,7 @@ export default async function AdminPage({ searchParams }: {
       </div>
     </details>
     <section id="research" className={ui.section + ' scroll-mt-28'}>
-      <h2 className={ui.sectionTitle}><a href="/admin/ai/costs">Gemini spending <Arrow/></a></h2>
+      <h2 className={ui.sectionTitle}><a href="/admin/ai/costs">AI and search spending <Arrow/></a></h2>
       <p role="status" className={d.signal === 'available' ? ui.note : ui.warning}>{signalMessage[d.signal]}</p>
       <form action={update} className="my-5 flex flex-wrap items-end gap-3">
         <label className={ui.formLabel}>Dashboard alert at % of monthly project budget
@@ -128,7 +128,7 @@ export default async function AdminPage({ searchParams }: {
         </label>
         <button className={ui.primaryButton} name="action" value="threshold">Set alert</button>
       </form>
-      <p className={ui.pageDescription}>Enter the Gemini total from your provider report for the same project and UTC month. This only compares costs. It never changes limits or authorizes payments. Counts include reported tokens and queries only.</p>
+      <p className={ui.pageDescription}>Enter the combined total from your provider report for the same project and UTC month. This only compares costs. It never changes limits or authorizes payments. Counts include reported tokens and queries only.</p>
       <div className={ui.actions + ' items-stretch'}>
         {d.history.map(row => <article className={ui.panel + ' flex-1 basis-72'} key={row.month}>
           <h3 className={ui.sectionTitle}>{row.month}</h3>
@@ -140,7 +140,7 @@ export default async function AdminPage({ searchParams }: {
             <h4 className="break-all font-semibold">{m._id.model}</h4>
             <p>{m.calls} requests · {m.failed} failed · {m.pending} pending</p>
             <p>{m.input} input · {m.output} output · {m.queries} grounding queries</p>
-            {m.quota > 0 && <p className={ui.warning}>{m.quota} quota or rate errors. Check AI Studio limits.</p>}
+            {m.quota > 0 && <p className={ui.warning}>{m.quota} quota or rate errors. Check provider limits.</p>}
             {m.billing > 0 && <p className={ui.warning}>{m.billing} billing errors. Check project billing.</p>}
           </div>)}
           <form action={update} className={ui.list}>

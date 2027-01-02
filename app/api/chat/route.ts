@@ -4,6 +4,7 @@ import { webRepositories } from '../../../src/web/web-repositories.ts';
 import { answerQuestion } from '../../../src/web/assistant.ts';
 import { conversations, type ChatTurn } from '../../../src/infrastructure/chat-store.ts';
 import { chatConfigured, ChatError, generateChat } from '../../../src/infrastructure/gemini-chat.ts';
+import { useDeepSeek } from '../../../src/infrastructure/deepseek.ts';
 import { UsageLimitError } from '../../../src/infrastructure/usage.ts';
 import { DEFAULT_DISCOVERY_SCHEDULE, MAX_DAILY_SEARCHES, searchesUsedOnDay } from '../../../src/application/automatic-discovery.ts';
 import { getLocalDateKey } from '../../../src/domain/outreach-queue.ts';
@@ -51,10 +52,11 @@ async function handle(request: Request) {
     }
     const parsed = prompt.safeParse(body);
     if (!parsed.success) return invalid();
-    const { id, question, programId, web, gemini } = parsed.data;
+    // Keep the existing wire flag for older clients. Provider selection stays server-side.
+    const { id, question, programId, web, gemini: useAI } = parsed.data;
     const turns = id ? await store.load(id) : [];
     if (!turns) return missing();
-    if (gemini && !chatConfigured(web)) return fail('Gemini is not configured. Try the local assistant.', 503);
+    if (useAI && !chatConfigured(web)) return fail('AI is unavailable. Try asking about saved sources.', 503);
     const local = await answerQuestion(repositories, question, programId);
     if (web) {
       const now = new Date();
@@ -74,12 +76,14 @@ async function handle(request: Request) {
           if (!signal.aborted) controller.enqueue(encoder.encode(JSON.stringify(value) + '\n'));
         }
         try {
-          const turn: ChatTurn = { ...local, question, mode: web ? 'web' : gemini ? 'gemini' : 'local', sources: [] };
-          if (gemini) {
+          const textMode = useDeepSeek() ? 'deepseek' : 'gemini';
+          const webMode = textMode === 'deepseek' ? 'deepseek_web' : 'web';
+          const turn: ChatTurn = { ...local, question, mode: web ? webMode : useAI ? textMode : 'local', sources: [] };
+          if (useAI) {
             const meter = repositories.usage;
             if (!meter) throw new UsageLimitError();
             const goals = (await repositories.profiles.get('primary'))?.applicant.target;
-            const history = turns.filter(t => t.mode === 'gemini' || t.mode === 'web').slice(-5)
+            const history = turns.filter(t => t.mode === textMode || t.mode === webMode).slice(-5)
               .map(({ question, message }) => ({ question, message }));
             const result = await generateChat({ question, local, history, web, meter, signal,
               goals: { countries: goals?.countries ?? [], fields: goals?.fields ?? [], interests: goals?.researchInterests ?? [] },
@@ -90,7 +94,7 @@ async function handle(request: Request) {
           if (!signal.aborted) send({ id: await store.append(id, turn), turn });
         } catch (error) {
           send({ error: error instanceof ChatError ? error.message : error instanceof UsageLimitError
-            ? 'Gemini spending or pricing settings blocked this request. Try local chat.' : unavailable });
+            ? 'AI spending or pricing settings blocked this request. Try saved sources only.' : unavailable });
         } finally {
           if (!abort.signal.aborted) controller.close();
         }

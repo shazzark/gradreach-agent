@@ -55,6 +55,16 @@ test('account and project limits serialize concurrent requests and retain uncert
     assert.equal(current.rows[0]?.input, 120);
     assert.equal(current.budget?.used, 20160);
     assert.equal(current.budget?.remaining, 1979840);
+    const ds = new UsageStore(db, owner, policy.replace('gemini-test','deepseek-test'), () => now);
+    await assert.rejects(a.measure('search','brave-search',dispatch), UsageLimitError);
+    await assert.rejects(ds.measure('chat','brave-search',dispatch), UsageLimitError);
+    await ds.measure('search','brave-search', async report => report({
+      promptTokenCount: 0, candidatesTokenCount: 0, groundingQueries: 1,
+    }));
+    await ds.measure('chat','deepseek-test', async report => report({
+      promptTokenCount: 10, candidatesTokenCount: 20,
+    }));
+    assert.equal((await ds.snapshot()).budget?.used, 10050);
     const saved = await db.collection('research_usage').find({ month: { $in: months } }).toArray();
     assert.doesNotMatch(JSON.stringify(saved), /secret text|private text/);
   } finally {

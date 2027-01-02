@@ -15,7 +15,7 @@ export class UsageLimitError extends Error {
 const rate = z.number().min(0).max(100000);
 const dollars = z.number().min(0).max(1000000);
 const policySchema = z.strictObject({
-  model: z.string().regex(/^gemini-[a-z0-9.-]{1,93}$/),
+  model: z.string().regex(/^(?:gemini|deepseek)-[a-z0-9.-]{1,93}$/),
   inputPerMillion: rate, outputPerMillion: rate, perGroundingQuery: rate,
   reservePerCall: dollars.min(0.000001), accountMonthly: dollars, projectMonthly: dollars,
 });
@@ -107,7 +107,8 @@ export class UsageStore implements UsageMeter {
 
   async measure<T>(kind: UsageKind, model: string, operation: (report: (metadata: unknown) => void) => Promise<T>): Promise<T> {
     const policy = usagePolicy(this.policyValue);
-    if (policy && model !== policy.model) throw new UsageLimitError();
+    const pricedBrave = kind === 'search' && model === 'brave-search' && policy?.model.startsWith('deepseek-');
+    if (policy && model !== policy.model && !pricedBrave) throw new UsageLimitError();
     const now = this.clock();
     const month = now.toISOString().slice(0, 7);
     const account = this.account;
@@ -138,7 +139,7 @@ export class UsageStore implements UsageMeter {
     } finally {
       const estimate = estimateMicros(tokens, policy);
       await recordEvent(this.db, {
-        userId: this.userId, category: 'gemini', action: kind, model, durationMs: Math.round(performance.now() - started),
+        userId: this.userId, category: model === 'brave-search' ? 'brave' : model.startsWith('deepseek-') ? 'deepseek' : 'gemini', action: kind, model, durationMs: Math.round(performance.now() - started),
         status: state === 'ok' ? 'success' : 'failed', ...(state !== 'ok' ? { reason: state } : {}),
         ...(httpStatus ? { httpStatus } : {}),
         ...(tokens.input !== null ? { input: tokens.input } : {}),

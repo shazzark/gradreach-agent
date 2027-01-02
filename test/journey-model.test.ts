@@ -62,7 +62,7 @@ test('workspace separates fresh profile-based web search from local filters and 
   const form = source.match(/<form [^>]*action=\{discoverOpportunitiesAction\}[^>]*>[\s\S]*?<\/form>/)?.[0] ?? '';
   assert.match(form, /name="requestId"/);
   assert.match(form, /name="country"/);
-  assert.match(form, /<OpportunitySearchButton>Search the web with Gemini/);
+  assert.match(form, /<OpportunitySearchButton>Search the web/);
   assert.doesNotMatch(form, /value=\{query\}|type="search"/);
   assert.match(source, /Filter existing opportunities/);
   assert.match(source, /href="\/discovery">Search for professors/);

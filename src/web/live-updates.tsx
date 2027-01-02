@@ -25,7 +25,7 @@ export function OpportunitySearchButton({ children, disabled }: { children: Reac
   const { pending } = useFormStatus();
   useSearchPending(pending);
   return <button type="submit" disabled={disabled || pending} className={ui.primaryButton}>
-    {pending ? 'Searching with Gemini…' : children}
+    {pending ? 'Searching the web…' : children}
   </button>;
 }
 

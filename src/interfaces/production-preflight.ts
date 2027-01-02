@@ -1,3 +1,4 @@
+import { deepSeekModel, useDeepSeek } from '../infrastructure/deepseek.ts';
 import { MongoClient } from 'mongodb';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -41,8 +42,14 @@ export function productionChecks(env: Config) {
   const display = sender.match(/^[^<>]+\s*<([^<>\s]+)>$/);
   if (/[\r\n]/.test(sender) || !z.email().safeParse(display ? display[1] : sender).success) failures.push('mail_sender');
   if (!env.RESEND_API_KEY || /\s/.test(env.RESEND_API_KEY)) failures.push('mail_key');
-  const model = env.GEMINI_SEARCH_MODEL?.trim() || 'gemini-3.5-flash';
-  if (!env.GEMINI_SEARCH_API_KEY?.trim() || !/^gemini-[a-z0-9.-]{1,93}$/.test(model)) failures.push('gemini_search');
+  let deepSeek: boolean;
+  try { deepSeek = useDeepSeek(env); }
+  catch { return { failures:[...failures,'ai_provider'], warnings }; }
+  const model = deepSeek ? deepSeekModel(env) : env.GEMINI_SEARCH_MODEL?.trim() || 'gemini-3.5-flash';
+  if (deepSeek) {
+    if (!env.DEEPSEEK_API_KEY?.trim() || !/^deepseek-[a-z0-9.-]{1,90}$/.test(model)) failures.push('deepseek');
+    if (!env.SEARCH_PROVIDER_API_KEY?.trim()) failures.push('brave_search');
+  } else if (!env.GEMINI_SEARCH_API_KEY?.trim() || !/^gemini-[a-z0-9.-]{1,93}$/.test(model)) failures.push('gemini_search');
   try {
     const policy = usagePolicy(env.GRADREACH_USAGE_POLICY);
     if (!policy) warnings.push('spending_limit_unconfigured');

@@ -52,7 +52,7 @@ async function run(): Promise<void> {
     const ask = (prompt: string) => readline.question(prompt);
 
     for (;;) {
-      stdout.write('\nGradReach local dashboard\n1 Dashboard  2 Review evidence  3 Set candidate priority\n4 Edit target profile  5 Pause/resume queue  6 Prepare daily queue\n7 Export candidates CSV  8 Import and assess reviewed program JSON\n9 Review a discovery lead  10 Prepare template draft  11 Approve draft for queue\n12 Generate draft with Gemini  13 Record manual reply/follow-up status\n14 Triage official evidence with Gemini  15 Accept or reject professor leads\n16 Browse leads by discovery country  0 Exit\n');
+      stdout.write('\nGradReach local dashboard\n1 Dashboard  2 Review evidence  3 Set candidate priority\n4 Edit target profile  5 Pause/resume queue  6 Prepare daily queue\n7 Export candidates CSV  8 Import and assess reviewed program JSON\n9 Review a discovery lead  10 Prepare template draft  11 Approve draft for queue\n12 Generate draft with AI  13 Record manual reply/follow-up status\n14 Triage official evidence with AI  15 Accept or reject professor leads\n16 Browse leads by discovery country  0 Exit\n');
       const choice = (await ask('Choose an option: ')).trim();
       if (choice === '0') break;
 
@@ -204,9 +204,9 @@ async function run(): Promise<void> {
         });
         candidate.personalizedDraft = JSON.stringify(draft);
         const interest = [...profile.applicant.target.researchInterests, ...profile.applicant.target.fields].map((item) => item.trim()).find(Boolean);
-        candidate.fitSummary = `Gemini wording uses reviewed excerpt "${draft.personalizationExcerpt}" for configured interest "${interest}". Source: ${draft.personalizationSourceUrl}`;
+        candidate.fitSummary = `AI wording uses reviewed excerpt "${draft.personalizationExcerpt}" for configured interest "${interest}". Source: ${draft.personalizationSourceUrl}`;
         await repositories.candidates.save(candidate);
-        stdout.write(`Gemini draft saved for human review; it has not been approved or sent.\n${JSON.stringify(draft, null, 2)}\n`);
+        stdout.write(`AI draft saved for human review; it has not been approved or sent.\n${JSON.stringify(draft, null, 2)}\n`);
       } else if (choice === '13') {
         const candidateId = (await ask('Candidate ID with a sent message: ')).trim();
         const replyChoice = (await ask('Reply status: 1 replied, 2 no response, 3 declined: ')).trim();
