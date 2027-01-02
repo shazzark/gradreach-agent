@@ -95,7 +95,11 @@ export function monitorPipeline(section:Section,q:Query,now=new Date()) {
   const page=Math.max(1,Math.min(10000,Math.trunc(Number(q.page)||1)));
   const sum=(s:string)=>({$sum:{$cond:[{$eq:['$status',s]},1,0]}});
   const order:Document = q.order==='cost'?{cost:-1}:q.order==='duration'?{durationMs:-1}:{};
+  const choices = Object.fromEntries(['status','action','category','model','reason','httpStatus']
+    .filter(key => key in fields && (key !== 'reason' || ['monitor_events','research_usage'].includes(collection)))
+    .map(key => [key,[{$group:{_id:'$'+key}},{$sort:{_id:1}},{$limit:100}]]));
   const pipeline:Document[]=[...prefix,{$project:fields},{$match:match},{$facet:{
+    ...choices,
     totals:[{$group:{_id:null,total:{$sum:1},success:sum('success'),failed:sum('failed'),pending:sum('pending'),avg:{$avg:'$durationMs'},
       input:{$sum:'$input'},output:{$sum:'$output'},cost:{$sum:'$cost'},unpriced:{$sum:{$cond:[{$eq:[{$ifNull:['$cost',null]},null]},1,0]}}}}],
     days:[{$match:{at:{$type:'date'}}},{$group:{_id:{$dateToString:{date:'$at',format:'%Y-%m-%d',timezone:reportZone()}},total:{$sum:1},failed:sum('failed'),tokens:{$sum:{$add:['$input','$output']}},cost:{$sum:'$cost'},avg:{$avg:'$durationMs'}}},{$sort:{_id:-1}},{$limit:14}],
@@ -108,7 +112,7 @@ export type Row = {_id:string;at:Date;status:string;userId?:string;action:string
 type Stats = {total:number;failed:number;pending:number;success:number;input:number;output:number;avg:number;cost:number;unpriced:number};
 export async function inspect(db:Db,section:Section,q:Query) {
   const {collection,pipeline,page}=monitorPipeline(section,q);
-  const result=await db.collection(collection).aggregate<{rows:Row[];totals:Stats[];days:(Stats & {_id:string;tokens:number})[];reasons:{_id:string;total:number}[]}>(pipeline,{maxTimeMS:8000}).next();
+  const result=await db.collection(collection).aggregate<Partial<Record<'status'|'action'|'category'|'model'|'reason'|'httpStatus',{_id:string|number|null}[]>> & {rows:Row[];totals:Stats[];days:(Stats & {_id:string;tokens:number})[];reasons:{_id:string;total:number}[]}>(pipeline,{maxTimeMS:8000}).next();
   if(!result) throw new Error('No summary');
   return {...result,page,collection};
 }

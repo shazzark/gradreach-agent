@@ -115,6 +115,8 @@ try {
   await page.goto(callback.href);
   assert.equal(new URL(page.url()).pathname, '/workspace', startupOutput.match(/auth_provider_failed category=\w+/)?.[0] ?? 'OAuth callback failed');
   stage('owner analytics');
+  const originalSize=page.viewportSize();
+  await page.setViewportSize({width:1920,height:1080});
   const incidentId=randomUUID();
   await db.collection('monitor_incidents').insertOne({_id:incidentId,category:'gemini',action:'search',reason:'quota',
     openedAt:new Date(),lastAt:new Date(),status:'open',occurrences:4,affected:3,critical:false});
@@ -123,6 +125,26 @@ try {
     assert.equal(response.status(),200,view);
     assert.equal(new URL(page.url()).pathname,'/admin'+view);
     await page.locator('h1').filter({hasNotText:'Loading'}).first().waitFor();
+    assert.equal(await page.locator('[aria-label="Owner tools"]').count(),0);
+    if(view==='/ai/requests'){
+      for(const width of [1920,320]){
+        await page.setViewportSize({width,height:850});
+        const filters=page.locator('summary').filter({hasText:/^Filters/});
+        const status=page.locator('select[name=status]');
+        await filters.waitFor();
+        assert.equal(await status.isVisible(),false);
+        await filters.click();
+        await status.waitFor();
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        await filters.click();
+      }
+      await page.locator('summary').filter({hasText:/^Filters/}).click();
+      await page.locator('select[name=order]').selectOption('duration');
+      await page.getByRole('button',{name:'Apply filters'}).click();
+      await page.waitForURL('**/admin/ai/requests?order=duration');
+      await page.setViewportSize({width:1920,height:1080});
+      check('admin filters collapse, fit mobile and submit only selected values');
+    }
     if(view==='/reports') {
       await page.setExtraHTTPHeaders({'X-Forwarded-Proto':'https'});
       await page.getByRole('button',{name:'Save snapshot'}).click();
@@ -133,6 +155,8 @@ try {
     if(view==='') {
       await page.getByRole('link',{name:/Discovery runs.*updated this month/}).waitFor();
       await page.screenshot({path:'test-results/monitor-overview.png'});
+      await page.getByText('Reports, logs and security',{exact:true}).click();
+      await page.locator('a[href="/admin/reports"]').first().waitFor();
     }
     if(view==='/incidents'){
       await page.getByRole('link',{name:'Inspect →'}).first().click();
@@ -148,6 +172,7 @@ try {
       await page.getByText('Request timeline',{exact:true}).waitFor();
     }
   }
+  await page.setViewportSize(originalSize);
   check('authenticated owner dashboard, account, request detail, reports and monitoring settings');
   await page.goto(base+'/workspace');
   await page.getByRole('button', { name: 'Account' }).click();
@@ -261,6 +286,8 @@ try {
   await assistant.getByRole('button', { name: 'Send question' }).click();
   await assistant.getByText('What documents do I need?', { exact: true }).waitFor();
   await assistant.getByText('What deadlines are coming up?', { exact: true }).waitFor();
+  assert.equal(await assistant.locator('[aria-label="Answer sources"]').count(),0);
+  assert.doesNotMatch(await assistant.innerText(),/Gemini|Local · Reviewed/);
   await page.screenshot({ path: 'test-results/gradreach-chat.png' });
   await page.keyboard.press('Escape');
   await assistant.waitFor({ state: 'hidden' });

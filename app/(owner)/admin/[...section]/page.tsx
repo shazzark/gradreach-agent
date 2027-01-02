@@ -1,4 +1,4 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { z } from 'zod';
 import { requireAdmin } from '../../../../src/web/admin-access.ts';
 import { inspect, sections, type Query, type Section, type Row } from '../../../../src/infrastructure/monitor-query.ts';
@@ -36,6 +36,11 @@ export default async function Investigation({params,searchParams}:Props){
   const q:Query=Object.create(null);
   for(const [name,value] of Object.entries(await searchParams)) {
     if(typeof value==='string'&&value.length<=100&&/^[a-zA-Z]+$/.test(name)) q[name]=value;
+  }
+  if(Object.values(q).includes('')) {
+    const clean=new URLSearchParams();
+    for(const [name,value] of Object.entries(q)) if(value) clean.set(name,value);
+    redirect('/admin/'+key+(id.success?'/'+id.data:'')+(clean.size?'?'+clean:''));
   }
   if(id.success && section==='users') q.userId=id.data;
   await db.collection('monitor_access').insertOne({at:new Date(),action:key,userId:user.id,
@@ -98,14 +103,24 @@ export default async function Investigation({params,searchParams}:Props){
       </div>}
       {ai&&totals&&<p>{totals.input} input · {totals.output} output · {totals.unpriced===totals.total?'Unpriced':money(totals.cost)+' estimated'} · {totals.unpriced} unpriced</p>}
     </section>
-    <section className={ui.panel}>
-      <div className="flex flex-wrap gap-3 text-sm">{[1,2,7,30].map(n=><a className={link} key={n}
+    <details className={ui.panel}>
+      <summary className="cursor-pointer font-semibold">Filters{Object.keys(q).some(k=>k!=='page'&&!(account&&k==='userId'))?' · Applied':''}</summary>
+      <div className="mt-4 flex flex-wrap gap-3 text-sm">{[1,2,7,30].map(n=><a className={link} key={n}
         href={url({month:undefined,from:shiftDay(today,1-n),to:n===2?shiftDay(today,-1):today})}>{n===1?'Today':n===2?'Yesterday':'Last '+n+' days'}</a>)}</div>
       <form className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {q.filter&&<input type="hidden" name="filter" value={q.filter}/>}
         {q.month&&<input type="hidden" name="month" value={q.month}/>}
-        {Object.entries(fields).map(([name,label])=><label className={ui.formLabel} key={name}>{label}
-          <input name={name} className={ui.input} type={name==='from'||name==='to'?'date':'text'} defaultValue={q[name]} maxLength={100}/></label>)}
+        {Object.entries(fields).map(([name,label])=>{
+          const values=data[name as 'action'|'status'|'model'|'reason'|'category'|'httpStatus'];
+          const numeric=['durationMs','input','output','cost'].includes(name);
+          return <label className={ui.formLabel+' min-w-0'} key={name}>{label}
+            {Array.isArray(values) ? <select className={ui.input} name={name} defaultValue={q[name]||''}>
+              <option value="">All</option>
+              {[...new Set([q[name],...values.map(v=>v._id==null?'':String(v._id))])].filter(Boolean).map(value=>
+                <option key={value} value={value}>{value}</option>)}
+            </select> : <input name={name} className={ui.input} type={name==='from'||name==='to'?'date':numeric?'number':'text'} min={numeric?0:undefined} defaultValue={q[name]} maxLength={100}/>}
+          </label>;
+        })}
         {(events||ai)&&<label className={ui.formLabel}>Order by
           <select name="order" className={ui.input} defaultValue={q.order}>
             <option value="">Newest</option><option value="duration">Slowest</option><option value="cost">Highest cost</option>
@@ -113,7 +128,14 @@ export default async function Investigation({params,searchParams}:Props){
         </label>}
         <button className={ui.primaryButton}>Apply filters</button><a className={ui.secondaryButton} href={account?base+'/'+account._id:base}>Clear</a>
       </form>
-    </section>
+    </details>
+    {ai && !!totals?.failed && <details className={ui.panel}>
+      <summary className="cursor-pointer font-semibold">Troubleshoot failed requests</summary>
+      <p className="mt-3">404 · Check the exact model ID and generateContent support for the configured API key.</p>
+      <p>429 · Check the project’s minute and daily limits. For web requests, check Search grounding separately. A zero allowance blocks searches even with text quota remaining.</p>
+      <p>Unpriced means the cost is unknown. It does not indicate a billing error.</p>
+      <a className={link} href="https://aistudio.google.com/rate-limit">Check project limits ↗</a>
+    </details>}
     {days.length>0&&<details className={ui.panel}><summary className="cursor-pointer font-semibold">Trend · latest 14 active dates</summary>
       {days.map(d=><div key={d._id} className="my-3 text-sm">{d._id} · {d.total} total · {d.failed} failed {ai?' · '+d.tokens+' tokens · '+money(d.cost)+' priced portion':''} {d.avg!=null?Math.round(d.avg)+' ms':''}
         <div className="mt-1 h-2 rounded bg-green" style={{width:(100*d.total/max)+'%'}}/></div>)}</details>}

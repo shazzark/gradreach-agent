@@ -145,3 +145,9 @@ For Google callback failures follow the [safe OAuth diagnostic checklist](phase-
 ## Owner monitoring and redirect diagnostics
 
 See [Phase 32C](phase-32c-monitoring.md) for Telegram configuration, independent uptime monitoring and administrator MFA. The compiled custom server uses loopback HTTP for Next.js internal action redirects because Fly terminates TLS at the edge. Keep the public AUTH_URL and Google callback on HTTPS. Recheck the internal origin setting when upgrading Next.js. A redirect TLS error and an OAuth rejection are separate signals.
+
+### Check configured Gemini model IDs
+
+After deploying, run `fly ssh console -a gradreach-agent -C "node dist/interfaces/check-gemini-models.js"`. This reads the model catalog with the running app's credentials and checks ordinary chat and discovery separately. It does not generate text, run a search or display credentials.
+
+For HTTP 404, verify the exact bare model ID and method in the catalog. For HTTP 429, check the same project's per-minute and daily quotas in AI Studio, including **Tools → Search grounding** for web requests. A text quota does not grant search quota. A listed model still needs tool support and available quota. Use LLM_PROVIDER_MODEL for ordinary chat and GEMINI_SEARCH_MODEL for discovery and web chat. Check extraction compatibility before changing the latter.

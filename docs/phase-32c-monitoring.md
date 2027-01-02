@@ -4,7 +4,7 @@ Start with **Administration**. The server checks the authenticated account again
 
 ## Investigate an issue
 
-1. Select any overview card or an item in Owner tools. Zero-count cards lead to empty states. The overview uses UTC months. Custom dates use the configured reporting zone.
+1. Select an overview card or expand **Reports, logs and security** for additional cards. Open **Filters** on a detail page to narrow the results. Zero-count cards lead to empty states. The overview uses UTC months. Custom dates use the configured reporting zone.
 2. In Request log, select a date shortcut or enter a range up to 366 days. Filter by account UUID, category, status, action, request UUID, reason, HTTP status, model, minimum milliseconds, tokens or micro USD. For example, filter category by `gemini` and status by `failed`. For actual HTTP counts use `http` to avoid counting operations within requests twice.
 3. Inspect a row for confirmed outcomes, durations and troubleshooting suggestions. The request timeline matches the generated request ID. Previous activity lists up to 15 earlier recorded events for the same account in the preceding 30 minutes. Timing alone cannot establish a cause. Anonymous failures may lack an account.
 4. Open an account for filtered views of authentication, search, applications, security, support, usage, payments and delivery. Some older records lack identifiers or timings. AI usage retains its hashed account key. A recent correlated event can link to the corresponding account. Never record private documents, questions, passwords, codes or raw errors in investigation notes.

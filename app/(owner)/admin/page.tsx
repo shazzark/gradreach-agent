@@ -1,3 +1,4 @@
+import { sections } from '../../../src/infrastructure/monitor-query.ts';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { AccessDenied, Administration } from '../../../src/infrastructure/administration.ts';
@@ -108,6 +109,16 @@ export default async function AdminPage({ searchParams }: {
         </a>)}
       </div>
     </section>
+    <details className={ui.panel}>
+      <summary className="cursor-pointer font-semibold">Reports, logs and security</summary>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {Object.entries({reports:'Daily reports',requests:sections.requests,errors:sections.errors,
+          incidents:sections.incidents,security:sections.security,users:sections.users,
+          authentication:sections.authentication,audit:sections.audit,jobs:sections.jobs,
+          alerts:sections.alerts,mfa:'Two-step verification'}).map(([key,label]) =>
+          <a key={key} href={'/admin/'+key} className="rounded-2xl border border-line p-4 font-medium hover:border-green hover:shadow-sm">{label} <Arrow/></a>)}
+      </div>
+    </details>
     <section id="research" className={ui.section + ' scroll-mt-28'}>
       <h2 className={ui.sectionTitle}><a href="/admin/ai/costs">Gemini spending <Arrow/></a></h2>
       <p role="status" className={d.signal === 'available' ? ui.note : ui.warning}>{signalMessage[d.signal]}</p>
