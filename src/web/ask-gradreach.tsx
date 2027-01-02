@@ -77,7 +77,7 @@ export function AskGradReach() {
       </form>
       <p role="status" className={busy || reply ? ui.note : 'sr-only'}>{busy ? 'Checking reviewed sources…' : reply?.message}</p>
       {failed && <p className={ui.warning} role="alert">We couldn’t check your records. Please try again.</p>}
-      {reply?.answers.map(answer => <article key={answer.id} className="min-w-0 space-y-2 border-t border-line pt-4 text-sm [overflow-wrap:anywhere]">
+      {reply?.answers.map(answer => <article key={answer.id} className="min-w-0 space-y-3 rounded-2xl rounded-tl-none bg-paper p-4 text-sm [overflow-wrap:anywhere]">
         <h3 className="font-display text-base font-bold">{answer.name}</h3>
         <ul className="list-disc space-y-1 pl-5">{answer.lines.map((line, i) => <li key={i}>{line}</li>)}</ul>
         <div className="flex flex-wrap gap-x-4 gap-y-2">

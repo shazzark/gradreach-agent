@@ -1,7 +1,7 @@
 import { matchPriority } from './match-priority.ts';
 import { applicationGuidance } from './application-guidance.ts';
 import { createEmptyApplicantProfile, isApplicantProfileIncomplete, type ApplicantProfile } from '../domain/applicant-profile.ts';
-import { assessOpportunityFit, type ProgramRecord } from '../domain/program-assessment.ts';
+import { assessProgram, assessOpportunityFit, type ProgramRecord } from '../domain/program-assessment.ts';
 import { matchingResearchInterests } from '../domain/research-interest-match.ts';
 import type { GradReachRepositories, JourneyItem } from '../infrastructure/mongo-storage.ts';
 import { safeOfficialSourceUrl } from './safe-source-url.ts';
@@ -27,6 +27,9 @@ export function matchItem(program: ProgramRecord, profile: ApplicantProfile, now
   return {
     id: program.id, name: program.name, institution: program.institution, country: program.country,
     field: program.field ?? '', kind: program.type ?? program.kind ?? 'msc_program',
+    intake: program.intake?.trim() ?? '',
+    withinBudget: !unverified && Boolean(program.tuition) &&
+      assessProgram({ program, profile, assessedAt: now.toISOString() }).tuition.outcome === 'eligible',
     funding: Boolean(program.fundingDetails || program.fundingRoutes?.length),
     date: deadlineSource && deadline ? deadline.date : '',
     unverified,

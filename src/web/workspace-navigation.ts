@@ -18,6 +18,8 @@ export const workspaceNavigation = [
   { href: '/drafts', label: 'Draft review' },
   { href: '/outreach', label: 'Outreach queue' },
   { href: '/discovery', label: 'Search & schedules' },
+  { href: '/inbox', label: 'Inbox & support' },
+  { href: '/admin', label: 'Administration' },
 ] as const;
 
 export function isWorkspaceNavigationActive(pathname: string, href: string): boolean {

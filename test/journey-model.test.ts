@@ -113,3 +113,19 @@ test('uncertain, unsafe or contradictory evidence cannot supply actionable steps
     assert.equal(item.documents, null);
   }
 });
+
+test('intake and tuition filters keep unknown, unreviewed and incomparable prices out of budget results', () => {
+  const profile = createEmptyApplicantProfile();
+  profile.applicant.target.maxAnnualTuition = 5000;
+  profile.applicant.target.tuitionCurrency = 'CAD';
+  const evidence = { ...record.sourceEvidence, verification: 'reviewed' as const };
+  const tuition = { amount: 5000, currency: 'CAD', period: 'annual', evidence };
+  const now = new Date('2027-01-01');
+  const program = { ...record, intake: 'Fall 2027', tuition };
+  assert.equal(matchItem(program, profile, now).intake, 'Fall 2027');
+  assert.equal(matchItem(program, profile, now).withinBudget, true);
+  assert.equal(matchItem(record, profile, now).withinBudget, false);
+  for (const change of [{ amount: 5001 }, { currency: 'USD' }, { period: 'semester' }, { evidence: record.sourceEvidence }]) {
+    assert.equal(matchItem({ ...program, tuition: { ...tuition, ...change } }, profile, now).withinBudget, false);
+  }
+});

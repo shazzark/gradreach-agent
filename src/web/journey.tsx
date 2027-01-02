@@ -26,6 +26,8 @@ export function Journey({ selected, requestId, interests, configured, items, pro
   const [degree, setDegree] = useState(false);
   const [funding, setFunding] = useState(false);
   const [country, setCountry] = useState('');
+  const [budget, setBudget] = useState(false);
+  const [intake, setIntake] = useState('');
   const [stage, setStage] = useState('');
   const [dated, setDated] = useState(false);
   const [pending, start] = useTransition();
@@ -47,7 +49,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
   }
   const records = new Map(optimistic.map(p => [p.id, p]));
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const filtered = Boolean(focus || words.length || country || degree || funding || dated || stage);
+  const filtered = Boolean(focus || words.length || country || budget || intake || degree || funding || dated || stage);
   const available = items.filter(item => {
     const entry = records.get(item.id);
     return view === 'saved' ? entry?.saved : view === 'applications' ? entry?.started : !item.rejected;
@@ -55,6 +57,8 @@ export function Journey({ selected, requestId, interests, configured, items, pro
   const rows = available.filter(item => {
     if (focus && item.id !== focus) return false;
     if (stage && (records.get(item.id)?.plan?.stage ?? 'preparing') !== stage) return false;
+    if (budget && !item.withinBudget) return false;
+    if (intake && intake !== item.intake) return false;
     if (degree && item.kind !== 'msc_program') return false;
     if (funding && !item.funding && item.kind !== 'scholarship') return false;
     if (country && item.country !== country) return false;
@@ -81,7 +85,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
   const onboarding = view === 'find' ? nextOnboardingStep({ profileIncomplete: setup,
     hasTargets: !needsTargets, opportunityCount: items.length, progress: optimistic }) : null;
   const chip = 'min-w-0 max-w-full break-words rounded-full border border-line px-4 py-2 text-sm font-semibold bg-white hover:border-green aria-pressed:bg-green-dark aria-pressed:text-white';
-  const clear = () => { setFocus(''); setQuery(''); setDegree(false); setFunding(false); setCountry(''); setDated(false); setStage(''); };
+  const clear = () => { setFocus(''); setQuery(''); setDegree(false); setFunding(false); setCountry(''); setIntake(''); setBudget(false); setDated(false); setStage(''); };
   return <main className="mx-auto max-w-6xl py-8 sm:py-12">
     <section id="find-online" className="mb-7 scroll-mt-36">
       <p className={ui.eyebrow}>{view === 'find' ? 'Find matches' : view === 'saved' ? 'Your shortlist' : 'Application planner'}</p>
@@ -89,6 +93,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
         {view === 'find' ? 'Find MSc programs and funding' : view === 'saved' ? 'Saved opportunities' : 'Your applications'}
       </h1>
       {onboarding && <aside className={ui.panel + ' my-5'} aria-label="Getting started">
+        <progress aria-label="Getting started progress" max={7} value={onboarding.completed} className="float-right h-2 w-1/4 accent-green"/>
         <p className={ui.eyebrow}>Getting started · step {onboarding.completed + 1} of 7</p>
         <h2 className="mt-2 font-display text-lg font-semibold">{onboarding.step.label}</h2>
         <p className="my-2 text-sm text-muted">{onboarding.step.detail}</p>
@@ -144,6 +149,11 @@ export function Journey({ selected, requestId, interests, configured, items, pro
               <option value="">All countries</option>
               {[...new Set([...countries,...items.map(i => i.country)])].filter(Boolean).map(c => <option key={c}>{c}</option>)}
             </select>
+            <select aria-label="Filter by intake" className={chip} value={intake} onChange={e => setIntake(e.target.value)}>
+              <option value="">All intakes</option>
+              {[...new Set(available.map(i => i.intake))].filter(Boolean).sort().map(term => <option key={term}>{term}</option>)}
+            </select>
+            <button className={chip} aria-pressed={budget} onClick={() => setBudget(!budget)}>Within tuition budget</button>
             {view === 'applications' && <select className={chip} aria-label="Filter by application status" value={stage} onChange={e => setStage(e.target.value)}>
               <option value="">All statuses</option>
               {Object.entries(applicationStages).map(([value, [label]]) => <option key={value} value={value}>{label}</option>)}
@@ -151,6 +161,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
             <button className={chip} aria-pressed={dated} onClick={() => setDated(!dated)}>Upcoming deadlines</button>
             {filtered && <button className="px-2 text-sm text-green underline" onClick={clear}>{focus ? 'Show all opportunities' : 'Clear filters'}</button>}
           </div>
+          {budget && <p className="mt-2 text-sm text-muted">Only documented annual fees within your <Link href="/profile" className="underline">profile budget</Link> in the same currency are shown.</p>}
         </div>}
         {view === 'find' && rows.length > 0 && <details className="my-2 text-sm text-muted">
           <summary className="cursor-pointer font-semibold text-green">How matches are ordered</summary>
@@ -172,7 +183,7 @@ export function Journey({ selected, requestId, interests, configured, items, pro
           const institution = item.institution.trim();
           const unknown = !institution || /^(?:unknown|institution not established|institution unknown)$/i.test(institution);
           return <article key={item.id} id={'match-' + item.id} className={ui.panel + ' scroll-mt-36 break-words'}>
-            <div className={ui.cardTopline}><span className={ui.privateLabel}>{labels[item.kind]} · {item.country}</span>
+            <div className={ui.cardTopline}><span className={ui.privateLabel}>{labels[item.kind]} · {item.country}{item.intake && ' · ' + item.intake}</span>
               {item.unverified ? <span className={ui.status}>Verify deadline</span> : item.date ? <span className={ui.status}>{(item.date.slice(0,10) < today ? 'Passed · ' : item.reviewed ? 'Due · ' : 'Check date · ') + item.date.slice(0,10)}</span>
                 : <a className={ui.status + ' underline'} href={source || '/programs'}>Check deadline {source ? '↗' : '→'}</a>}</div>
             <h3 className="mb-1 mt-4 text-xl font-bold leading-tight">{item.name}</h3>

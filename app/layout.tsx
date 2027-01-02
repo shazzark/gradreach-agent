@@ -1,3 +1,4 @@
+import { BrowserPreferences } from '../src/web/appearance.tsx';
 import localFont from 'next/font/local';
 import { connection } from 'next/server';
 import { pages, siteUrl } from '../src/web/seo/site.ts';
@@ -24,5 +25,5 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" className={geist.variable}><body><ConnectionNotice/>{children}</body></html>;
+  return <html lang="en" className={geist.variable}><body><BrowserPreferences/><ConnectionNotice/>{children}</body></html>;
 }

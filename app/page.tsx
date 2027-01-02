@@ -17,18 +17,18 @@ const features = [
 ] as const;
 
 const heading = 'text-balance font-display text-3xl font-bold leading-tight tracking-tight sm:text-4xl';
-const body = 'mt-4 text-base leading-7 text-[#38534b]';
-const cta = 'inline-flex min-h-12 items-center justify-center gap-4 rounded-full bg-[#ffce84] px-6 py-3 font-bold text-green-dark hover:bg-[#ffdfab]';
+const body = 'mt-4 text-base leading-7 text-muted';
+const cta = 'inline-flex min-h-12 items-center justify-center gap-4 rounded-full bg-[#f4b942] px-6 py-3 font-bold text-[#17211d] hover:bg-[#ffdfab]';
 
 export default function WelcomePage() {
   return <PublicShell>
     <StructuredData path="/"/>
-    <section className="bg-green-dark text-white">
+    <section className="bg-[radial-gradient(ellipse_at_top_right,#127c5e,#064e3b_65%)] text-white">
       <div className={container + ' grid items-center gap-9 py-12 sm:py-16 lg:grid-cols-2 lg:py-24'}>
         <div>
           <p className="mb-5 text-sm font-medium text-[#b8e6be]">Tell us your goal · Get matched · Track deadlines</p>
           <h1 className="text-balance font-display text-[clamp(2.4rem,5vw,4.5rem)] font-bold leading-[1.05] tracking-[-.045em]">Find international MSc programs <span className="text-[#b8e6be]">that fit your goals.</span></h1>
-          <p className="mt-6 max-w-lg text-lg leading-7 text-green-soft">GradReach helps you compare programs, professors and funding by country. Check the original sources before you apply.</p>
+          <p className="mt-6 max-w-lg text-lg leading-7 text-white">GradReach helps you compare programs, professors and funding by country. Check the original sources before you apply.</p>
           <div className="mt-8 flex flex-wrap items-center gap-5">
             <Link className={cta} href="/signup">Create free account <span aria-hidden="true">→</span></Link>
             <Link className="py-3 font-semibold underline" href="/login">Sign in</Link>
@@ -99,7 +99,7 @@ export default function WelcomePage() {
       <div className="divide-y divide-line md:col-span-2">
         {faq.map(([question, answer]) => <div key={question} className="py-6 first:pt-0 last:pb-0">
           <h3 className="text-lg font-bold">{question}</h3>
-          <p className="mt-2 text-base leading-7 text-[#38534b]">{answer}</p>
+          <p className="mt-2 text-base leading-7 text-muted">{answer}</p>
         </div>)}
       </div>
     </section>

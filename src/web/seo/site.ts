@@ -15,7 +15,7 @@ export const pages = {
 export type PublicPath = keyof typeof pages;
 export const publicPaths = Object.keys(pages) as PublicPath[];
 export const privateRoots = [
-  '/workspace', '/discovery', '/leads', '/confirmed-professors', '/programs', '/drafts', '/outreach', '/profile',
+  '/inbox', '/admin', '/workspace', '/discovery', '/leads', '/confirmed-professors', '/programs', '/drafts', '/outreach', '/profile',
   '/login', '/sign-in', '/signup', '/verify-email', '/forgot-password', '/reset-password', '/recovery', '/404', '/api',
 ];
 
