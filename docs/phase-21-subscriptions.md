@@ -21,4 +21,4 @@ When configuration is absent or invalid, checkout and calendar access are disabl
 
 The `test_subscriptions` collection holds account IDs, pending reference details and/or expiry. No card numbers or raw payment responses are stored. Run the disposable Mongo suite for simulated provider responses, duplicate attempts, isolation, expiration and rejection cases. No real Paystack request is made by those tests.
 
-Before live monetization, decide pricing, tax, refund and cancellation policies. Implement independent transaction reconciliation, verified webhooks and a financial audit trail. Review retention, disclosures and payment-provider obligations. Live billing needs separate approval and code changes.
+Before live monetization, decide pricing, tax, refund and cancellation policies. See [Phase 30](phase-30-paystack.md) for signed test notifications and transaction history. A production reconciliation process and financial audit trail still require review. Review retention, disclosures and payment-provider obligations. Live billing needs separate approval and code changes.

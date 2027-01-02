@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { MongoClient } from 'mongodb';
 import { assertMongoTestUri, getEnabledMongoTestUri } from './mongo-test-uri.ts';
-import { TestSubscription, subscriptionConfig } from '../src/infrastructure/test-subscription.ts';
+import { TestSubscription, subscriptionConfig, reconcileTestPayment } from '../src/infrastructure/test-subscription.ts';
 
 const uri = getEnabledMongoTestUri({ enabled: process.env.RUN_MONGODB_INTEGRATION, uri: process.env.MONGODB_TEST_URI });
 test('Paystack test checkout rejects cross-account, duplicate, wrong currency, live, expired and forged transactions', {
@@ -62,6 +62,34 @@ test('Paystack test checkout rejects cross-account, duplicate, wrong currency, l
   await assert.rejects(a.begin(config));
   now = expires;
   assert.equal((await a.status()).activeUntil, null);
+  await a.begin(config);
+  const renewal = reference;
+  const notify = (type: 'charge.success' | 'refund.processed', ref = renewal) =>
+    reconcileTestPayment(client.db(), config, { type, reference: ref }, request, () => now);
+  altered = { amount: 1 };
+  await notify('charge.success');
+  assert.equal((await a.status()).activeUntil, null);
+  altered = {};
+  await Promise.all([notify('charge.success'), notify('charge.success'), a.verify(config)]);
+  const renewed = (await a.status()).activeUntil!;
+  assert.equal(renewed.toISOString(), '2029-03-02T00:00:00.000Z');
+  await notify('charge.success');
+  assert.deepEqual((await a.status()).activeUntil, renewed);
+  await notify('refund.processed');
+  await notify('charge.success');
+  assert.equal((await a.status()).activeUntil, null);
+  assert.equal((await a.status()).lastEvent, 'refunded');
+  await a.begin(config);
+  await notify('refund.processed');
+  assert.ok(await a.verify(config));
+  assert.equal(await a.end(renewal, 'cancelled'), false);
+  assert.equal(await open(bob).end(reference, 'cancelled'), false);
+  assert.equal(await a.end(reference, 'cancelled'), true);
+  assert.equal(await a.verify(config), false);
+  await a.begin(config);
+  await notify('refund.processed', reference);
+  await notify('charge.success', reference);
+  assert.equal(await a.verify(config), false);
   await a.begin(config);
   now = new Date('2029-02-01');
   assert.equal(await a.verify(config), false);
